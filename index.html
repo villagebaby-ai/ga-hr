@@ -146,6 +146,8 @@ tr.sp-row td:first-child{box-shadow:inset 3px 0 0 var(--st-rej)}
 .bg-withdrawn{background:var(--st-wd)}
 .badge-sp{display:inline-block;padding:1px 6px;border:1px solid var(--st-rej);color:var(--st-rej);border-radius:3px;font-size:11px;font-weight:700;margin-left:5px;white-space:nowrap}
 .badge-out{display:inline-block;padding:1px 7px;border:1px solid var(--line);color:var(--sub);border-radius:3px;font-size:11.5px;font-weight:500}
+/* 본사 HR 신청·본사 HR 관리 직원 — 조회 전용 표식 */
+.badge-hr{display:inline-block;padding:1px 6px;border:1px solid var(--navy-l);color:var(--navy-l);background:#F4F7FA;border-radius:3px;font-size:11px;font-weight:700;margin-left:5px;white-space:nowrap}
 
 /* ===================== 홈 통계 ===================== */
 .stat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
@@ -378,6 +380,37 @@ const STATUS={
 function stBadge(s){const x=STATUS[s]||[s,'bg-withdrawn'];return '<span class="badge '+x[1]+'">'+x[0]+'</span>';}
 function stText(s){return (STATUS[s]||[s])[0];}
 
+/* ===================== 본사 HR 조회 전용 (supabase/12_ga_hr_mirror.sql) =====================
+   hr_managed 직원은 휴가를 본사 HR(hr.villagebaby.kr)에서 신청한다. 그 신청·조정은
+   ga_admin_data·ga_my_data 가 GA 행과 같은 모양으로 합쳐 내려주며 source='HR' 이 붙는다.
+     · 연차 현황·내 연차 계산에는 그대로 들어간다 (차감형은 ANNUAL 로, 승인·취소요청중은 approved 로 온다)
+     · 결재 대기함·결재·반려·철회·결재문서 보관 대상이 아니다 — GA 에는 결재 문서가 없다
+     · 촉진·조정 연차는 본사가 한다 → hr_managed 직원은 촉진 대상·조정 대상자 선택에서 뺀다 */
+const HR_URL='https://hr.villagebaby.kr';
+function isHrReq(r){return !!(r&&r.source==='HR');}
+/* 휴가 종류 표기 — 본사 신청은 본사 종류 이름 그대로 (GA 종류는 집계용 매핑일 뿐) */
+function reqTypeName(r){return (r&&r.hrTypeName)||typeOf(r).name;}
+function reqStText(r){
+  if(isHrReq(r)&&r.status==='submitted')return '본사 승인 대기';
+  return stText(r&&r.status);
+}
+function reqStBadge(r){
+  if(isHrReq(r)&&r.status==='submitted')return '<span class="badge bg-submitted">본사 승인 대기</span>';
+  return stBadge(r&&r.status);
+}
+function hrReqTag(r){return isHrReq(r)?'<span class="badge-hr">본사 신청</span>':'';}
+function empHrManaged(id){
+  const e=((ST.admin&&ST.admin.employees)||[]).find(x=>String(x.id)===String(id));
+  return !!(e&&e.hrManaged===true);
+}
+/* 지금 보여주는 사람(내 화면이면 나, 미리보기면 그 직원)이 본사 HR 관리 대상인지 */
+function viewHrManaged(){const v=viewAs();return !!(v&&v.hrManaged===true);}
+function hrNoticeHtml(){
+  return `<div class="card card-pad"><div class="info">휴가는 본사 HR 시스템에서 신청합니다.
+    신청·취소는 <a href="${HR_URL}" target="_blank" rel="noopener noreferrer"><b>hr.villagebaby.kr</b></a> 에서 해 주세요.
+    이 화면에서는 본사 신청 내역과 연차 현황을 <b>조회만</b> 할 수 있습니다.</div></div>`;
+}
+
 /* ===================== 유틸 (HR 동일) ===================== */
 function escH(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function today(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
@@ -574,14 +607,18 @@ function normReq(r){return{
   isSpecial:!!r.is_special, specialReasons:r.special_reasons||[], specialNote:r.special_note||'',
   status:r.status, steps:Number(r.steps_required||2),
   attachments:r.attachments||[], finalDocHtml:r.final_doc_html||'', finalDocAt:r.final_doc_at||'',
-  submittedAt:r.submitted_at, decidedAt:r.decided_at};}
+  submittedAt:r.submitted_at, decidedAt:r.decided_at,
+  /* 본사 HR 신청(조회 전용) — GA 결재 문서에는 없는 값이다 */
+  source:r.source||'', hrStatus:r.hr_status||'', hrTypeName:r.hr_type_name||'',
+  hrDecidedByName:r.hr_decided_by_name||''};}
 function normAppr(a){return{id:a.id,requestId:a.request_id,step:Number(a.step||0),
   email:a.approver_email||'',action:a.action,comment:a.comment||'',actedAt:a.acted_at};}
 /* created_by 는 이메일이다. by/createdBy 는 같은 값으로, 기존 화면(by)과
    조정 상세(createdBy)가 둘 다 쓴다 — 한쪽을 지우면 다른 쪽이 조용히 빈칸이 된다. */
 function normAdj(a){const em=a.created_by||'';
   return{id:a.id,empId:a.emp_id,days:Number(a.days||0),period:a.period||'',
-  reason:a.reason||'',by:em,createdBy:em,at:String(a.created_at||'').slice(0,10)};}
+  reason:a.reason||'',by:em,createdBy:em,at:String(a.created_at||'').slice(0,10),
+  source:a.source||''};}
 function normNotice(n){return{id:n.id,empId:n.emp_id,stage:String(n.stage||''),u1:!!n.u1,u1Part:n.u1_part||'',
   docNo:n.doc_no||'',period:n.period||'',remain:Number(n.remain||0),expire:String(n.expire||'').slice(0,10),
   toEmail:n.to_email||'',subject:n.subject||'',sentBy:n.sent_by||'',
@@ -713,6 +750,7 @@ function viewAs(){
     status:e.status, active:e.active, leaveDate:e.leaveDate||'',
     company:{code:e.companyCode||'',name:e.companyName||''},
     isLeaveSubject:e.isLeaveSubject,
+    hrManaged:e.hrManaged===true,
     /* 아래 둘은 개인 속성이 아니라 시스템 설정·결재선이므로 로그인 사용자 값을 그대로 쓴다 */
     showBalanceOnHome:!!(ST.me&&ST.me.showBalanceOnHome===true),
     approvers:(ST.me&&ST.me.approvers)||[],
@@ -750,7 +788,7 @@ function pvPickHtml(){
   if(!pool.length)return '';
   const on=isPreview();
   const opts=['<option value="">— 내 화면 —</option>'].concat(pool.map(e=>
-    `<option value="${escH(e.id)}"${String(ST.preview)===String(e.id)?' selected':''}>${escH(e.name)}${e.jobTitle?' ('+escH(e.jobTitle)+')':''}</option>`
+    `<option value="${escH(e.id)}"${String(ST.preview)===String(e.id)?' selected':''}>${escH(e.name)}${e.jobTitle?' ('+escH(e.jobTitle)+')':''}${e.hrManaged===true?' · 본사 HR 관리':''}</option>`
   )).join('');
   return `<div class="pv-pick"><label for="pvSel">직원 화면 미리보기</label>
     <select id="pvSel" class="${on?'on':''}" onchange="setPreview(this.value)">${opts}</select></div>`;
@@ -793,6 +831,7 @@ function canSee(k){
   /* 승인자 화면은 실제 로그인 사용자 권한으로만 판정한다. 미리보기 중에는 '직원 화면'이므로 감춘다 */
   if(p.admin&&(!canViewAll()||isPreview()))return false;
   if(p.subject&&!viewIsSubject())return false;   /* 운영자 계정은 본인 휴가 기능 자체가 없다 */
+  if(k==='apply'&&viewHrManaged())return false;  /* 본사 HR 관리 직원은 본사에서 신청한다 */
   return true;
 }
 function buildNav(){
@@ -845,7 +884,9 @@ function renderHome(){
     </div></div>`;
   }
 
+  const hrm=viewHrManaged();
   pg(`
+  ${hrm?hrNoticeHtml():''}
   ${balCard}
   <div class="stat-grid">
     <div class="stat s1"><div class="k">상신</div><div class="v">${c.submitted}</div></div>
@@ -861,10 +902,10 @@ function renderHome(){
       <tbody>${recent.length?recent.map(r=>reqRow(r,false)).join(''):'<tr><td colspan="5"><div class="empty">아직 상신한 문서가 없습니다.</div></td></tr>'}</tbody>
     </table></div>
   </div>
-  <div class="card card-pad">
+  ${hrm?'':`<div class="card card-pad">
     <div class="info">월요일·금요일 또는 월말 구간이 포함된 신청은 <b>특별 결재</b>로 분류되어 ${centerTitle()}·${execTitle()} 2단계 결재를 거칩니다.
     신청 전 임원과 사전 협의를 마치고, 업무 인수인계 내용을 함께 기재해 주세요.</div>
-  </div>`);
+  </div>`}`);
 }
 function myBalance(){
   const m=buildMyMember();
@@ -894,20 +935,21 @@ function buildMyMember(){
 
 /* ===================== 공통 행 렌더 ===================== */
 function reqRow(r,withName){
-  const t=typeOf(r);
   return `<tr class="clickable${r.isSpecial?' sp-row':''}" onclick="openDoc('${r.id}')">
     <td class="mono">${escH(r.docNo)}</td>
     ${withName?`<td class="t-name">${escH(empName(r.empId))}</td>`:''}
-    <td>${escH(t.name)}${r.isSpecial?'<span class="badge-sp">특별</span>':''}</td>
+    <td>${escH(reqTypeName(r))}${r.isSpecial?'<span class="badge-sp">특별</span>':''}${hrReqTag(r)}</td>
     <td>${escH(fmtPeriod(r.dates))}</td>
     <td class="num">${r.deduct?lvF1(r.deduct):'—'}</td>
-    <td>${stBadge(r.status)}</td>
+    <td>${reqStBadge(r)}</td>
   </tr>`;
 }
 
 /* ===================== 휴가 신청 ===================== */
 let APPLY={rows:[{date:'',unit:'종일'}]};
 function renderApply(){
+  /* 본사 HR 관리 직원 — 탭은 감춰져 있지만 직접 들어와도 폼을 그리지 않는다 */
+  if(viewHrManaged()){pg(hrNoticeHtml());return;}
   if(!ST.types.length){pg('<div class="card card-pad">휴가 종류를 불러오지 못했습니다.</div>');return;}
   APPLY={rows:[{date:'',unit:'종일'}]};
   const pv=isPreview();
@@ -1075,6 +1117,8 @@ function updateSubmitState(){
 }
 function submitRequest(){
   if(pvGuard())return;
+  /* 서버(ga_submit_request)도 거부하지만, 보낼 이유가 없는 요청은 보내지 않는다 */
+  if(ST.me&&ST.me.hrManaged===true){toast('휴가는 본사 HR 시스템(hr.villagebaby.kr)에서 신청합니다.','err');return;}
   const t=curType();
   const dates=pickedDates();
   const reason=(document.getElementById('gaReason').value||'').trim();
@@ -1118,26 +1162,36 @@ function submitRequest(){
 function renderMyBox(){
   const rs=viewMy().requests;
   const pv=isPreview();   /* 미리보기에서는 철회 버튼을 아예 내보내지 않는다 */
-  pg(`<div class="card">
-    <div class="card-h"><h3>내 결재 문서</h3><span class="sub">총 ${rs.length}건</span></div>
+  const hrm=viewHrManaged();
+  pg(`${hrm?hrNoticeHtml():''}<div class="card">
+    <div class="card-h"><h3>내 결재 문서</h3><span class="sub">총 ${rs.length}건${rs.some(isHrReq)?' · 본사 신청은 조회 전용':''}</span></div>
     <div class="table-wrap"><table>
       <thead><tr><th>문서번호</th><th>종류</th><th>기간</th><th class="num">일수</th><th>상태</th><th>결재 진행</th><th></th></tr></thead>
       <tbody>${rs.length?rs.map(r=>{
         const prog=progressText(r);
         return `<tr class="clickable${r.isSpecial?' sp-row':''}" onclick="openDoc('${r.id}')">
           <td class="mono">${escH(r.docNo)}</td>
-          <td>${escH(typeOf(r).name)}${r.isSpecial?'<span class="badge-sp">특별</span>':''}</td>
+          <td>${escH(reqTypeName(r))}${r.isSpecial?'<span class="badge-sp">특별</span>':''}${hrReqTag(r)}</td>
           <td>${escH(fmtPeriod(r.dates))}</td>
           <td class="num">${r.deduct?lvF1(r.deduct):'—'}</td>
-          <td>${stBadge(r.status)}</td>
+          <td>${reqStBadge(r)}</td>
           <td class="hint">${escH(prog)}</td>
-          <td style="text-align:right">${(!pv&&(r.status==='submitted'||r.status==='center_approved'))
+          <td style="text-align:right">${(!pv&&!isHrReq(r)&&(r.status==='submitted'||r.status==='center_approved'))
             ?`<button class="btn btn-danger btn-sm" onclick="event.stopPropagation();withdraw('${r.id}','${escH(r.docNo)}')">철회</button>`:''}</td>
         </tr>`;}).join('')
         :'<tr><td colspan="7"><div class="empty">상신한 문서가 없습니다.</div></td></tr>'}</tbody>
     </table></div></div>`);
 }
 function progressText(r){
+  /* 본사 신청 — GA 결재선이 없다. 본사 처리 상태와 본사 승인자 이름만 */
+  if(isHrReq(r)){
+    const who=r.hrDecidedByName?r.hrDecidedByName+' ':'';
+    if(r.status==='submitted')return '본사 HR 승인 대기';
+    if(r.status==='approved')return who+'본사 승인'+(r.hrStatus==='cancel_pending'?' · 취소 요청 중':'');
+    if(r.status==='rejected')return who+'본사 반려';
+    if(r.status==='withdrawn')return '본사 취소';
+    return '본사 처리';
+  }
   const as=apprOfReq(r.id);
   if(r.status==='withdrawn')return '신청자 철회';
   if(r.status==='rejected'){const a=as.filter(x=>x.action==='reject')[0];return (a?apprName(a.email)+' ':'')+'반려';}
@@ -1150,6 +1204,7 @@ function progressText(r){
 }
 function withdraw(id,docNo){
   if(pvGuard())return;
+  if(isHrReq(findReq(id))){toast('본사 신청은 hr.villagebaby.kr 에서 취소해 주세요.','err');return;}
   modal('결재 철회','',`<p style="font-size:13.5px;line-height:1.8">문서번호 <b>${escH(docNo)}</b> 를 철회합니다.<br>철회한 문서는 되돌릴 수 없으며, 필요 시 다시 상신해야 합니다.</p>`,
    [['닫기','btn-ghost',closeModal],['철회하기','btn-danger',function(){
      closeModal();
@@ -1184,7 +1239,7 @@ function renderMyLeave(){
           <td class="hint">${escH([p.cur?'현재 기간':'',p.tag||''].filter(Boolean).join(' · '))}</td>
         </tr>`).join('')}</tbody>
     </table></div>
-    <div class="card-pad hint">발생 연차는 근로기준법 제60조에 따라 산정합니다. 입사 1년 미만은 개근한 달마다 1일(최대 11일), 1년 이상은 15일에 3년 차부터 2년마다 1일씩 가산(최대 25일)합니다.</div>
+    <div class="card-pad hint">발생 연차는 근로기준법 제60조에 따라 산정합니다. 입사 1년 미만은 개근한 달마다 1일(최대 11일), 1년 이상은 15일에 3년 차부터 2년마다 1일씩 가산(최대 25일)합니다.${viewHrManaged()?' 사용·조정에는 본사 HR 시스템에서 승인된 신청과 본사 조정이 반영됩니다.':''}</div>
   </div>
 
   <div class="card">
@@ -1217,14 +1272,68 @@ function renderMyLeave(){
 /* ===================== 결재 대기함 (승인자) ===================== */
 function renderInbox(){
   if(!ST.admin){loadAdmin().then(renderInbox).catch(e=>pg('<div class="card card-pad">'+escH(e.message)+'</div>'));return;}
-  const all=ST.admin.requests;
+  /* 본사 신청은 GA 결재 대상이 아니다 — 본사 승인 대기여도 이 함에 넣지 않는다 */
+  const all=ST.admin.requests.filter(r=>!isHrReq(r));
   const s1=all.filter(r=>r.status==='submitted');
   const s2=all.filter(r=>r.status==='center_approved');
   pg(`
   ${inboxTable('1차 결재 대기 ('+centerTitle()+')',s1,'아직 1차 결재를 기다리는 문서가 없습니다.')}
   ${inboxTable('최종 결재 대기 ('+execTitle()+')',s2,'최종 결재를 기다리는 문서가 없습니다.')}
   <div class="card card-pad"><div class="info">문서를 클릭하면 결재란과 신청 내용 전문을 확인할 수 있습니다.
-  ${isApprover()?'반려 시에는 사유 입력이 필요합니다.':'이 계정에는 결재 권한이 없어 <b>조회만</b> 가능합니다.'}</div></div>`);
+  ${isApprover()?'반려 시에는 사유 입력이 필요합니다.':'이 계정에는 결재 권한이 없어 <b>조회만</b> 가능합니다.'}</div></div>
+  ${hrInboxSection()}`);
+}
+/* ---- 본사 신청 현황 (조회 전용) ----
+   본사 HR 에서 신청·결재하는 직원(hrManaged)의 휴가를 미리보기 없이 한눈에 본다.
+   · 전체 조회 권한(canViewAll)이 있고 hrManaged 직원이 1명 이상일 때만 그린다
+   · 종료일이 최근 60일 안이거나 오늘 이후인 건 · 시작일 내림차순(다가오는 일정이 위)
+   · 행을 누르면 본사 신청 상세(닫기만) — 결재·반려·철회 버튼은 없다
+   · 위의 결재 대기 목록·건수에는 섞지 않는다 */
+const HR_INBOX_DAYS=60;
+function hrStLabel(r){
+  if(r.hrStatus==='cancel_pending')return ['취소 요청 중','bg-center_approved'];
+  return ({approved:['승인','bg-approved'],submitted:['본사 승인 대기','bg-submitted'],
+           rejected:['반려','bg-rejected'],withdrawn:['철회','bg-withdrawn']})[r.status]||[stText(r.status),'bg-withdrawn'];
+}
+/* 하루면 "11.20 종일", 여러 날이면 "11.20~11.22 (3일)" */
+function hrPeriodText(r){
+  const md=s=>String(s||'').slice(5,10).replace('-','.');
+  const ds=(r.dates||[]).filter(d=>d&&d.date).map(d=>({date:String(d.date).slice(0,10),unit:d.unit||'종일'}))
+    .sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
+  const days=[];ds.forEach(d=>{if(days.indexOf(d.date)<0)days.push(d.date);});
+  if(!days.length)return md(r.startDate)+(r.endDate&&r.endDate!==r.startDate?'~'+md(r.endDate):'');
+  if(days.length===1)return md(days[0])+' '+ds.map(d=>d.unit).join('·');
+  return md(days[0])+'~'+md(days[days.length-1])+' ('+days.length+'일)';
+}
+function hrInboxRows(){
+  const from=lvS(lvAddD(lvD(today()),-HR_INBOX_DAYS));
+  return ((ST.admin&&ST.admin.requests)||[]).filter(isHrReq)
+    .filter(r=>String(r.endDate||r.startDate||'')>=from)
+    .slice().sort((a,b)=>{
+      const sa=String(a.startDate||''),sb=String(b.startDate||'');
+      if(sa!==sb)return sa<sb?1:-1;
+      return String(empName(a.empId)).localeCompare(String(empName(b.empId)),'ko');
+    });
+}
+function hrInboxSection(){
+  if(!canViewAll()||!ST.admin)return '';
+  if(!(ST.admin.employees||[]).some(e=>e&&e.hrManaged===true))return '';
+  const rows=hrInboxRows();
+  return `<div class="card" id="hrInbox">
+    <div class="card-h"><h3>본사 신청 현황 (조회 전용)</h3><span class="sub">본사 HR 에서 신청·결재하는 직원의 휴가입니다. 여기서는 조회만 됩니다.</span></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>이름</th><th>종류</th><th>기간</th><th class="num">차감</th><th>상태</th><th>본사 승인자</th></tr></thead>
+      <tbody>${rows.length?rows.map(r=>{const st=hrStLabel(r);return `
+        <tr class="clickable" onclick="openDoc('${escH(r.id)}')">
+          <td class="t-name">${escH(empName(r.empId))}</td>
+          <td>${escH(reqTypeName(r))}</td>
+          <td class="mono">${escH(hrPeriodText(r))}</td>
+          <td class="num">${r.deduct?lvF1(r.deduct):'—'}</td>
+          <td><span class="badge ${st[1]}">${escH(st[0])}</span></td>
+          <td>${escH(r.hrDecidedByName||'—')}</td>
+        </tr>`;}).join('')
+        :'<tr><td colspan="6"><div class="empty">본사에서 신청한 휴가가 없습니다.</div></td></tr>'}</tbody>
+    </table></div></div>`;
 }
 function inboxTable(title,rows,emptyMsg){
   /* 결재권이 없는 계정(viewer)에는 누를 수 있는 승인·반려 버튼을 아예 내보내지 않는다.
@@ -1254,6 +1363,7 @@ function decide(id,action){
   if(pvGuard())return;
   if(!isApprover()){toast('결재 권한이 없는 계정입니다.','err');return;}
   const r=findReq(id);if(!r)return;
+  if(isHrReq(r)){toast('본사 신청은 GA 에서 결재하지 않습니다.','err');return;}
   const isRej=(action==='reject');
   modal(isRej?'결재 반려':'결재 승인','',`
     <p style="font-size:13.5px;line-height:1.8;margin-bottom:12px">
@@ -1373,9 +1483,33 @@ function apprLogHtml(r){
       ${a.comment?'<div style="margin-top:4px;white-space:pre-wrap">'+escH(a.comment)+'</div>':''}
     </div>`).join('')}</div>`;
 }
+/* 본사 신청 상세 — GA 결재문서가 없으므로 간단한 정보만, 버튼은 닫기뿐 */
+function hrReqSheetHtml(r){
+  const dateList=(r.dates||[]).map(d=>fmtD(d.date)+' ('+dowKo(d.date)+') '+d.unit).join('\n');
+  const st=reqStText(r)+(r.hrStatus==='cancel_pending'?' (본사에 취소 요청 중)':'');
+  return `
+  <div class="doc-sheet">
+    <h1 class="doc-title"><span class="ttl">본사 휴가 신청</span></h1>
+    <div class="doc-sub">본사 HR 시스템(hr.villagebaby.kr) 신청 · 문서번호 ${escH(r.docNo)}</div>
+    <table class="doc-tbl">
+      <tr><th>신청자</th><td>${escH(empName(r.empId))}</td></tr>
+      <tr><th>휴가 종류</th><td>${escH(reqTypeName(r))}</td></tr>
+      <tr><th>기간</th><td class="mono">${escH(r.startDate)} ~ ${escH(r.endDate)}${dateList?'\n'+escH(dateList):''}</td></tr>
+      <tr><th>연차 차감</th><td>${r.deduct?lvF1(r.deduct)+'일':'차감 없음'}</td></tr>
+      <tr><th>사유</th><td>${escH(r.reason||'—')}</td></tr>
+      <tr><th>상태</th><td>${escH(st)}</td></tr>
+      <tr><th>본사 승인자</th><td>${escH(r.hrDecidedByName||'—')}</td></tr>
+    </table>
+    <div class="info">이 신청은 본사 HR 시스템에서 처리됩니다. GA 에서는 조회만 할 수 있습니다.</div>
+  </div>`;
+}
 function openDoc(id){
   const r=findReq(id);
   if(!r){toast('문서를 찾을 수 없습니다.','err');return;}
+  if(isHrReq(r)){
+    modal('본사 휴가 신청 · '+r.docNo,'wide',hrReqSheetHtml(r),[['닫기','btn-ghost',closeModal]]);
+    return;
+  }
   const isAdmin=canViewAll();
   const canAct=isApprover();   /* viewer 는 조회만 — 결재·보관 버튼을 내보내지 않는다 */
   /* 미리보기 중에는 쓰기 버튼을 하나도 내보내지 않는다 (철회·결재·보관 모두) */
@@ -1395,6 +1529,7 @@ function openDoc(id){
 }
 function saveFinalDoc(id){
   if(pvGuard())return;
+  if(isHrReq(findReq(id))){toast('본사 신청은 GA 결재문서 보관 대상이 아닙니다.','err');return;}
   const el=document.getElementById('docSheet');
   if(!el){toast('결재문서 영역을 찾을 수 없습니다.','err');return;}
   const html=el.outerHTML;
@@ -1466,6 +1601,7 @@ function adjSheetHtml(a){
       <tr><th>산정기간</th><td class="mono">${escH(a.period||'—')}</td></tr>
       <tr><th>조정일</th><td class="mono">${escH(a.at||'—')}</td></tr>
       <tr><th>조정자</th><td>${escH(adjByName(a))}</td></tr>
+      ${a.source==='HR'?'<tr><th>등록처</th><td>본사 HR 시스템 (hr.villagebaby.kr)</td></tr>':''}
     </table>
     <div class="doc-foot">
       <div class="d">${escH(String(a.at||'').replace(/-/g,'. '))} 조정</div>
@@ -1513,7 +1649,7 @@ function renderDash(){
     <div class="table-wrap"><table>
       <thead><tr><th>등록일</th><th>대상</th><th class="num">일수</th><th>산정기간</th><th>사유</th><th>등록자</th></tr></thead>
       <tbody>${(ST.admin.adjustments||[]).slice().reverse().map(a=>`<tr ${adjRowAttrs(a.id)}>
-        <td class="mono">${escH(a.at)}</td><td class="t-name">${escH(empName(a.empId))}</td>
+        <td class="mono">${escH(a.at)}</td><td class="t-name">${escH(empName(a.empId))}${a.source==='HR'?'<span class="badge-hr">본사</span>':''}</td>
         <td class="num" style="color:${adjDaysColor(a.days)};font-weight:700">${lvAdjF(a.days)}</td><td class="mono">${escH(a.period||'—')}</td>
         <td>${escH(a.reason||'—')}</td><td class="hint">${escH(a.by||'')}</td></tr>`).join('')
         ||'<tr><td colspan="6"><div class="empty">등록된 조정 연차가 없습니다.</div></td></tr>'}</tbody>
@@ -1553,13 +1689,18 @@ function lvVisible(){
   if(LV.promoOnly)ms=ms.filter(m=>m.promo);
   return ms.sort(byJoinDesc);
 }
+/* 상태 칸 — 본사 HR 관리 직원은 촉진을 본사가 하므로 GA 촉진 단계를 띄우지 않는다 */
+function dashStTxt(m){
+  return (empHrManaged(m.id)&&(m.flag==='first'||m.flag==='second'))?'본사 관리':m.stTxt;
+}
 function drawDashBody(){
   const body=document.getElementById('dashBody');if(!body)return;
   const ms=lvVisible();
   body.innerHTML=ms.length?ms.map(m=>{
     const p=m.cur,remain=lvRemainAdj(p);
+    const hrm=empHrManaged(m.id), stTxt=dashStTxt(m);
     return `<tr>
-      <td class="t-name">${escH(m.name)}</td>
+      <td class="t-name">${escH(m.name)}${hrm?'<span class="badge-hr">본사 HR 관리</span>':''}</td>
       <td><span class="badge-out" title="${escH(coNameOfMember(m))}">${escH(m.companyCode||'—')}</span></td>
       <td>${escH(m.job||'—')}</td>
       <td class="mono">${escH(m.joinDate)}</td>
@@ -1570,7 +1711,7 @@ function drawDashBody(){
       <td class="num">${lvF1(p.use)}</td>
       <td class="num"${remain<-0.001?' style="color:var(--st-rej);font-weight:700"':''}>${lvF1(remain)}</td>
       <td class="num">${Math.round(lvRateAdj(p))}%</td>
-      <td><span class="badge-out">${escH(m.stTxt)}</span></td>
+      <td><span class="badge-out">${escH(stTxt)}</span></td>
     </tr>`;}).join('')
     :'<tr><td colspan="12"><div class="empty">조건에 맞는 직원이 없습니다.</div></td></tr>';
 }
@@ -1578,9 +1719,13 @@ function openAdjust(){
   if(pvGuard())return;
   /* 결재권이 없으면 조정 연차를 등록할 수 없다 (서버 ga_adjust 도 ga_is_approver 로 거부) */
   if(!isApprover()){toast('조정 연차 등록 권한이 없는 계정입니다.','err');return;}
-  const opts=LV.members.map(m=>`<option value="${escH(m.id)}">${escH(m.name)} (${escH(m.cur.start)} ~ ${escH(m.cur.end)})</option>`).join('');
+  /* 본사 HR 관리 직원은 조정도 본사에서 한다 (서버 ga_adjust 도 거부) */
+  const pool=LV.members.filter(m=>!empHrManaged(m.id));
+  const hrN=LV.members.length-pool.length;
+  const opts=pool.map(m=>`<option value="${escH(m.id)}">${escH(m.name)} (${escH(m.cur.start)} ~ ${escH(m.cur.end)})</option>`).join('');
   modal('조정 연차 등록','',`
-    <div class="form-row"><label>대상자<span class="req">*</span></label><select class="input" id="ajEmp">${opts}</select></div>
+    <div class="form-row"><label>대상자<span class="req">*</span></label><select class="input" id="ajEmp">${opts}</select>
+      ${hrN?'<span class="hint">본사 HR 관리 직원('+hrN+'명)은 본사 HR 시스템에서 조정합니다.</span>':''}</div>
     <div class="form-row"><label>조정 일수<span class="req">*</span></label>
       <input class="input" id="ajDays" type="number" step="0.5" placeholder="예) 1 또는 -0.5">
       <span class="hint">양수는 추가 부여, 음수는 차감입니다.</span></div>
@@ -1603,7 +1748,7 @@ function exportRoster(){
   const rows=[['이름','법인','법인명','직무','이메일','입사일','근속','재직상태','산정기간','발생','조정','사용','잔여(조정 포함)','사용률(%)','상태']];
   lvVisible().forEach(m=>{const remain=lvRemainAdj(m.cur);
     rows.push([m.name,m.companyCode||'',coNameOfMember(m),m.job,m.email,m.joinDate,m.tenure,m.isLeft?'퇴사':'재직',m.cur.start+' ~ '+m.cur.end,
-      lvF1(m.cur.acc),lvF1(lvAdjOf(m.cur)),lvF1(m.cur.use),lvF1(remain),Math.round(lvRateAdj(m.cur)),m.stTxt]);});
+      lvF1(m.cur.acc),lvF1(lvAdjOf(m.cur)),lvF1(m.cur.use),lvF1(remain),Math.round(lvRateAdj(m.cur)),dashStTxt(m)]);});
   lvCsvDl('GA_연차현황_'+today()+'.csv',rows);
   toast('명단 '+(rows.length-1)+'명을 CSV로 내보냈습니다.','ok');
 }
@@ -1620,7 +1765,8 @@ function lvCsvDl(name,rows){
 function renderPromo(){
   if(!ST.admin){loadAdmin().then(renderPromo).catch(e=>pg('<div class="card card-pad">'+escH(e.message)+'</div>'));return;}
   lvBuild(adminLvData());
-  const targets=LV.members.filter(m=>m.promo);
+  /* 본사 HR 관리 직원의 연차사용촉진은 본사가 한다 — GA 촉진 대상에서 뺀다 */
+  const targets=LV.members.filter(m=>m.promo&&!empHrManaged(m.id));
   const ns=LV.data.notices||[];
   pg(`
   <div class="card card-pad">
@@ -1727,7 +1873,7 @@ function lvDoc(m,dates){
 let LV_NOTICE=null;
 function lvOpenNotice(id){
   const m=LV.members.find(x=>String(x.id)===String(id));
-  if(!m||!m.promo){toast('촉진 대상이 아닙니다.','err');return;}
+  if(!m||!m.promo||empHrManaged(m.id)){toast('촉진 대상이 아닙니다.','err');return;}
   const remain=Math.max(m.cur.acc-m.cur.use,0);
   const editDates=m.promo.stage==='2'?lvAutoDates(remain):null;
   LV_NOTICE={m,editDates};
@@ -1925,8 +2071,9 @@ function newAdjs(){
   if(isPreview())return [];
   if(!isSubject())return [];
   const seen=adjSeen();
+  /* 본사 조정(source='HR')은 본사 HR 시스템이 알린다 — GA 에서 한 번 더 띄우지 않는다 */
   return ((ST.my&&ST.my.adjustments)||[])
-    .filter(function(a){return a&&a.id!=null&&seen.indexOf(String(a.id))<0;})
+    .filter(function(a){return a&&a.id!=null&&a.source!=='HR'&&seen.indexOf(String(a.id))<0;})
     .slice().sort(function(a,b){return String(b.at||'').localeCompare(String(a.at||''));});
 }
 function adjAlertHtml(list){
