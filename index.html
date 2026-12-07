@@ -150,6 +150,8 @@ tr.sp-row td:first-child{box-shadow:inset 3px 0 0 var(--st-rej)}
 .badge-hr{display:inline-block;padding:1px 6px;border:1px solid var(--navy-l);color:var(--navy-l);background:#F4F7FA;border-radius:3px;font-size:11px;font-weight:700;margin-left:5px;white-space:nowrap}
 /* 결재권자 본인 휴가 — 결재 대기함 신청자 옆 중립 표식 */
 .badge-appr{display:inline-block;padding:1px 6px;border:1px solid var(--line);color:var(--sub);background:var(--bg);border-radius:3px;font-size:11px;font-weight:500;margin-left:5px;white-space:nowrap}
+/* 직원 관리 — 퇴사자 행은 흐리게 */
+tr.row-left td{color:var(--faint)}
 
 /* ===================== 홈 통계 ===================== */
 .stat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
@@ -613,7 +615,10 @@ const ST={
   admin:null, page:'home',
   /* 직원 화면 미리보기 — 보고 있는 직원의 emp id (없으면 내 화면).
      ⚠️ ST.me 는 절대 덮어쓰지 않는다. 권한 판정은 언제나 실제 로그인 사용자 기준. */
-  preview:null
+  preview:null,
+  /* 직원 관리 — canStaff 는 로그인 때 ga_can_manage_staff 로 받는다(오류면 false).
+     staff 는 직원 관리 화면에 들어올 때마다 ga_staff_list 로 새로 받는다. 명단 정보만 담는다. */
+  canStaff:false, staff:null
 };
 function cfg(k,d){const v=ST.cfg[k];return (v===undefined||v===null||v==='')?d:v;}
 function typeOf(r){return ST.typeById[r.typeId]||{name:'-',deductible:false,units:'종일',needsProof:false};}
@@ -846,7 +851,8 @@ const PAGES={
   myleave:{t:'내 연차',      d:'산정기간별 발생·사용·잔여 연차와 촉진 통보 수신 이력입니다.',render:renderMyLeave, subject:true},
   inbox:  {t:'결재 대기함',  d:'1차·최종 결재를 기다리는 문서입니다.',                  render:renderInbox,  admin:true},
   dash:   {t:'연차 현황',    d:'전원 연차 발생·사용·잔여 현황과 조정 연차 등록입니다.',   render:renderDash,   admin:true},
-  promo:  {t:'연차 촉진',    d:'근로기준법 제61조 연차사용촉진 대상과 서면통보 이력입니다.',render:renderPromo,  admin:true}
+  promo:  {t:'연차 촉진',    d:'근로기준법 제61조 연차사용촉진 대상과 서면통보 이력입니다.',render:renderPromo,  admin:true},
+  staff:  {t:'직원 관리',    d:'GA 휴가 시스템을 사용하는 직원을 추가하고 정보를 관리합니다.',render:renderStaff}
 };
 function canSee(k){
   const p=PAGES[k];if(!p)return false;
@@ -854,6 +860,8 @@ function canSee(k){
   if(p.admin&&(!canViewAll()||isPreview()))return false;
   if(p.subject&&!viewIsSubject())return false;   /* 운영자 계정은 본인 휴가 기능 자체가 없다 */
   if(k==='apply'&&viewHrManaged())return false;  /* 본사 HR 관리 직원은 본사에서 신청한다 */
+  /* 직원 관리는 admin 게이트와 별개 — 결재권자가 아니어도 지정된 직원이면 보인다 */
+  if(k==='staff'&&ST.canStaff!==true)return false;
   return true;
 }
 function buildNav(){
@@ -2001,6 +2009,191 @@ function lvExportNotices(){
   toast('발송 이력 '+ns.length+'건을 CSV로 내보냈습니다.','ok');
 }
 
+/* ===================== 직원 관리 (결재권자 + 지정 직원) =====================
+   명단 정보만 다룬다 — 휴가·잔여 값은 이 화면에 절대 넣지 않는다
+   (일반 직원끼리는 서로의 휴가를 볼 수 없다는 원칙 그대로).
+   권한·수정 가능 여부(editable)는 서버가 판정하고, 화면은 그 값만 따른다. */
+const STAFF_DOMAIN='@villagebaby.kr';
+const STAFF_UID_RE=/^[a-z0-9._-]+$/;
+/* 로그인 직후 권한 확인 — 함수가 없거나 오류여도 로그인 흐름은 막지 않는다 */
+function loadCanStaff(){
+  ST.canStaff=false;
+  let p;
+  try{p=rpc('ga_can_manage_staff');}catch(e){return Promise.resolve(false);}
+  return Promise.resolve(p).then(v=>{ST.canStaff=(v===true);return ST.canStaff;})
+    .catch(()=>{ST.canStaff=false;return false;});
+}
+function staffList(){return (ST.staff&&ST.staff.staff)||[];}
+function staffById(id){return staffList().find(s=>String(s.id)===String(id))||null;}
+function staffUid(email){return String(email||'').split('@')[0];}
+function staffIsLeft(s){return !!s&&(s.active===false||s.status==='퇴사');}
+function staffCoName(code){
+  const c=((ST.staff&&ST.staff.companies)||[]).find(x=>String(x.code)===String(code));
+  return c&&c.name?c.name:(code||'—');
+}
+function staffBadges(s){
+  return (s.role==='center'||s.role==='exec'?'<span class="badge-appr">결재권자</span>':'')
+    +(s.hrManaged===true?'<span class="badge-appr">본사 관리</span>':'')
+    +(s.canManageStaff===true?'<span class="badge-appr">직원 관리</span>':'');
+}
+function staffRowHtml(s,pv){
+  const left=staffIsLeft(s), q=adjIdQ(s.id);
+  const lv=String(s.leaveDate||'').slice(0,10);
+  let act='';
+  if(!pv&&s.editable===true){
+    act=left
+      ?`<button class="btn btn-secondary btn-sm" onclick="openStaffRestore('${q}')">복직</button>`
+      :`<button class="btn btn-ghost btn-sm" onclick="openStaffForm('${q}')">수정</button>
+        <button class="btn btn-danger btn-sm" onclick="openStaffLeave('${q}')">퇴사 처리</button>`;
+  }
+  return `<tr${left?' class="row-left"':''}>
+    <td class="t-name">${escH(s.name)}${staffBadges(s)}</td>
+    <td class="mono">${escH(staffUid(s.email))}</td>
+    <td>${escH(s.dept||'—')}</td>
+    <td>${escH(s.jobTitle||'—')}</td>
+    <td>${escH(staffCoName(s.companyCode))}</td>
+    <td class="mono">${escH(String(s.joinDate||'').slice(0,10)||'—')}</td>
+    <td>${left?('퇴사'+(lv?' ('+escH(lv)+')':'')):'재직'}</td>
+    <td style="text-align:right;white-space:nowrap">${act}</td>
+  </tr>`;
+}
+function staffHtml(){
+  const pv=isPreview(), list=staffList();
+  return `
+  <div class="card">
+    <div class="card-h"><h3>직원 명단</h3><div class="sp"></div>
+      ${pv?'':'<button class="btn btn-primary btn-sm" onclick="openStaffForm()">직원 추가</button>'}</div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>이름</th><th>아이디</th><th>팀</th><th>직함</th><th>소속 법인</th><th>입사일</th><th>상태</th><th></th></tr></thead>
+      <tbody>${list.length?list.map(s=>staffRowHtml(s,pv)).join('')
+        :'<tr><td colspan="8"><div class="empty">등록된 직원이 없습니다.</div></td></tr>'}</tbody>
+    </table></div>
+  </div>
+  <div class="card card-pad"><div class="info">추가한 직원은 회사 메일(@villagebaby.kr)로 인증코드를 받아 바로 로그인할 수 있습니다.
+  <br>입사일은 연차 계산의 기준입니다. 정확히 입력해 주세요.
+  <br>결재권자·본사 관리 직원·본인 정보는 여기서 바꿀 수 없습니다. 변경이 필요하면 본사에 요청해 주세요.</div></div>`;
+}
+/* 들어올 때마다 명단을 새로 받는다. 응답이 오기 전에 다른 화면으로 옮겼으면 그리지 않는다 */
+function renderStaff(){
+  pg('<div class="card card-pad hint">불러오는 중…</div>');
+  return rpc('ga_staff_list').then(d=>{
+    ST.staff={staff:(d&&d.staff)||[],companies:(d&&d.companies)||[],depts:(d&&d.depts)||[]};
+    if(ST.page!=='staff')return;
+    pg(staffHtml());
+  }).catch(e=>{
+    if(ST.page!=='staff')return;
+    pg('<div class="card card-pad">'+escH((e&&e.message)||'직원 명단을 불러오지 못했습니다.')+'</div>');
+  });
+}
+/* 저장·퇴사·복직 뒤 — 관리자 데이터(연차 현황·대기함 명단)도 다시 받고 목록을 새로 그린다 */
+function staffAfterWrite(){
+  return Promise.resolve(ST.admin?loadAdmin().catch(()=>null):null)
+    .then(()=>{if(ST.page==='staff')go('staff');});
+}
+function staffWriteOk(s){
+  if(pvGuard())return false;
+  if(ST.canStaff!==true){toast('직원 관리 권한이 없습니다.','err');return false;}
+  if(s!==undefined&&!(s&&s.editable===true)){toast('이 직원의 정보는 여기서 바꿀 수 없습니다.','err');return false;}
+  return true;
+}
+function staffVal(id){const el=document.getElementById(id);return el?String(el.value==null?'':el.value).trim():'';}
+/* 추가(id 없음)·수정(id 있음) 모달. 입력 중에는 모달을 다시 그리지 않는다(한글 조합 보호) */
+function openStaffForm(id){
+  const edit=(id!==undefined&&id!==null&&id!=='');
+  const s=edit?staffById(id):null;
+  if(!staffWriteOk(edit?s:undefined))return;
+  const cos=(ST.staff&&ST.staff.companies)||[], depts=(ST.staff&&ST.staff.depts)||[];
+  const curCo=edit?String(s.companyCode||''):(cos.length===1?String(cos[0].code):'');
+  let coOpts=(cos.length===1?'':'<option value="">선택해 주세요</option>')
+    +cos.map(c=>`<option value="${escH(c.code)}"${String(c.code)===curCo?' selected':''}>${escH(c.name||c.code)}</option>`).join('');
+  if(curCo&&!cos.some(c=>String(c.code)===curCo))coOpts+=`<option value="${escH(curCo)}" selected>${escH(curCo)}</option>`;
+  let busy=false;   /* 저장 중 중복 클릭 방지 — 모달마다 따로 */
+  modal(edit?'직원 정보 수정':'직원 추가','',`
+    <div class="form-row"><label>이름<span class="req">*</span></label>
+      <input class="input" id="sfName" value="${escH(edit?s.name:'')}"></div>
+    <div class="form-row"><label>아이디<span class="req">*</span></label>
+      <div class="email-row">
+        <input id="sfUid" autocomplete="off" placeholder="영문 소문자 아이디" value="${escH(edit?staffUid(s.email):'')}">
+        <span class="email-suffix">@villagebaby.kr</span>
+      </div></div>
+    <div class="form-row"><label>팀<span class="req">*</span></label>
+      <input class="input" id="sfDept" list="sfDeptList" autocomplete="off" value="${escH(edit?s.dept||'':'')}">
+      <datalist id="sfDeptList">${depts.map(d=>`<option value="${escH(d)}"></option>`).join('')}</datalist></div>
+    <div class="form-row"><label>직함</label>
+      <input class="input" id="sfJob" placeholder="비우면 팀 이름과 같게 저장됩니다" value="${escH(edit?s.jobTitle||'':'')}"></div>
+    <div class="form-row"><label>소속 법인<span class="req">*</span></label>
+      <select class="input" id="sfCo">${coOpts}</select></div>
+    <div class="form-row"><label>입사일<span class="req">*</span></label>
+      <input type="date" class="input" id="sfJoin" value="${escH(edit?String(s.joinDate||'').slice(0,10):'')}">
+      ${edit?'<span class="hint">입사일을 바꾸면 연차 발생 일수가 달라집니다.</span>':''}</div>`,
+    [['닫기','btn-ghost',closeModal],['저장','btn-primary',function(ev){
+      if(busy)return;
+      const name=staffVal('sfName');
+      let uid=staffVal('sfUid').toLowerCase();
+      if(uid.slice(-STAFF_DOMAIN.length)===STAFF_DOMAIN)uid=uid.slice(0,-STAFF_DOMAIN.length);
+      const dept=staffVal('sfDept'), job=staffVal('sfJob'), co=staffVal('sfCo'), join=staffVal('sfJoin');
+      if(!name){toast('이름을 입력해 주세요.','err');return;}
+      if(!uid){toast('아이디를 입력해 주세요.','err');return;}
+      if(!STAFF_UID_RE.test(uid)){toast('아이디는 영문 소문자·숫자·점(.)·밑줄(_)·하이픈(-)만 쓸 수 있습니다.','err');return;}
+      if(!dept){toast('팀을 입력해 주세요.','err');return;}
+      if(!co){toast('소속 법인을 선택해 주세요.','err');return;}
+      if(!join){toast('입사일을 입력해 주세요.','err');return;}
+      const p={name:name,email:uid+STAFF_DOMAIN,dept:dept,jobTitle:job,companyCode:co,joinDate:join};
+      if(edit)p.id=s.id;
+      const btn=ev&&ev.currentTarget;
+      busy=true;if(btn)btn.disabled=true;
+      rpc('ga_staff_save',{p:p}).then(()=>{
+        busy=false;
+        toast(edit?'직원 정보를 수정했습니다.':'직원을 추가했습니다.','ok');
+        closeModal();
+        return staffAfterWrite();
+      }).catch(e=>{
+        busy=false;if(btn)btn.disabled=false;
+        toast((e&&e.message)||'저장에 실패했습니다.','err');
+      });
+    }]]);
+}
+function staffSetActive(s,active,leaveDate,btn,done){
+  if(btn)btn.disabled=true;
+  return rpc('ga_staff_set_active',{p_id:s.id,p_active:active,p_leave_date:leaveDate}).then(()=>{
+    done();
+    toast(active?'복직 처리했습니다.':'퇴사 처리했습니다.','ok');
+    closeModal();
+    return staffAfterWrite();
+  }).catch(e=>{
+    done();if(btn)btn.disabled=false;
+    toast((e&&e.message)||'처리에 실패했습니다.','err');
+  });
+}
+function openStaffLeave(id){
+  const s=staffById(id);
+  if(!staffWriteOk(s))return;
+  let busy=false;
+  modal('퇴사 처리','',`
+    <p style="font-size:13.5px;line-height:1.8;margin-bottom:12px"><b>${escH(s.name)}</b> 님을 퇴사 처리합니다. 퇴사 처리하면 로그인할 수 없고, 지금까지의 휴가 기록은 그대로 남습니다.</p>
+    <div class="form-row"><label>퇴사일<span class="req">*</span></label>
+      <input type="date" class="input" id="sfLeave" value="${today()}"></div>`,
+    [['닫기','btn-ghost',closeModal],['퇴사 처리','btn-danger',function(ev){
+      if(busy)return;
+      const d=staffVal('sfLeave');
+      if(!d){toast('퇴사일을 입력해 주세요.','err');return;}
+      busy=true;
+      staffSetActive(s,false,d,ev&&ev.currentTarget,()=>{busy=false;});
+    }]]);
+}
+function openStaffRestore(id){
+  const s=staffById(id);
+  if(!staffWriteOk(s))return;
+  let busy=false;
+  modal('복직 처리','',`
+    <p style="font-size:13.5px;line-height:1.8"><b>${escH(s.name)}</b> 님을 복직 처리합니다. 다시 로그인할 수 있게 됩니다.</p>`,
+    [['닫기','btn-ghost',closeModal],['복직','btn-primary',function(ev){
+      if(busy)return;
+      busy=true;
+      staffSetActive(s,true,null,ev&&ev.currentTarget,()=>{busy=false;});
+    }]]);
+}
+
 /* ===================== 공통 컴포넌트 (HR 패턴) ===================== */
 function modal(title,cls,body,foot){
   closeModal();
@@ -2168,7 +2361,7 @@ function adjAlert(){
 
 /* ===================== 진입 ===================== */
 function enter(){
-  return loadCfg().then(()=>loadMy()).then(()=>{
+  return loadCfg().then(()=>loadMy()).then(()=>loadCanStaff()).then(()=>{
     const ls=document.getElementById('loginScreen');if(ls)ls.remove();
     document.getElementById('layout').style.display='';
     document.getElementById('meNm').textContent=ST.me.name||'사용자';
