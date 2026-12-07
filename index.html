@@ -148,6 +148,8 @@ tr.sp-row td:first-child{box-shadow:inset 3px 0 0 var(--st-rej)}
 .badge-out{display:inline-block;padding:1px 7px;border:1px solid var(--line);color:var(--sub);border-radius:3px;font-size:11.5px;font-weight:500}
 /* 본사 HR 신청·본사 HR 관리 직원 — 조회 전용 표식 */
 .badge-hr{display:inline-block;padding:1px 6px;border:1px solid var(--navy-l);color:var(--navy-l);background:#F4F7FA;border-radius:3px;font-size:11px;font-weight:700;margin-left:5px;white-space:nowrap}
+/* 결재권자 본인 휴가 — 결재 대기함 신청자 옆 중립 표식 */
+.badge-appr{display:inline-block;padding:1px 6px;border:1px solid var(--line);color:var(--sub);background:var(--bg);border-radius:3px;font-size:11px;font-weight:500;margin-left:5px;white-space:nowrap}
 
 /* ===================== 홈 통계 ===================== */
 .stat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
@@ -368,6 +370,26 @@ function centerTitle(){var a=(approvers()||[]).find(function(x){return x.role===
 function execTitle(){var a=(approvers()||[]).find(function(x){return x.role==='exec';});return (a&&a.jobTitle)||'대표';}
 /* 결재 단계 표기 — 신청 화면 미리보기와 문서 상세가 같은 문구를 쓴다 */
 function stepsText(n){return n===1?'1단계 ('+centerTitle()+' 전결)':'2단계 ('+centerTitle()+' → '+execTitle()+')';}
+/* 결재권자 본인 휴가 — 신청자 role 이 center·exec 인 문서.
+   서버(ga_decide)는 이 문서를 결재권자 누구나(본인 포함) 1인 승인으로 곧바로 최종 승인한다.
+   과거 문서는 steps=2 이거나 center_approved 일 수 있으므로 r.steps 가 아니라 신청자 role 로 가른다. */
+function reqApplicant(r){
+  if(!r)return null;
+  if(ST.me&&String(ST.me.id)===String(r.empId))return ST.me;
+  return ((ST.admin&&ST.admin.employees)||[]).find(e=>String(e.id)===String(r.empId))||null;
+}
+function reqByApprover(r){const e=reqApplicant(r);return !!(e&&(e.role==='center'||e.role==='exec'));}
+/* 결재 이력 a 가 신청자 본인의 결재인가 (이메일 대소문자 무시) */
+function isSelfAppr(r,a){
+  const e=reqApplicant(r);const em=String((e&&e.email)||'').toLowerCase();
+  return !!(em&&a&&String(a.email||'').toLowerCase()===em);
+}
+/* 결재권자 본인 휴가에서 최종 승인한 결재 이력 — 승인 중 가장 늦은 것 */
+function apprFinalOf(as){
+  const ok=(as||[]).filter(a=>a.action==='approve');
+  return ok.reduce((p,a)=>(!p||String(a.actedAt||'')>=String(p.actedAt||''))?a:p,null);
+}
+function apprSelfText(){return centerTitle()+' 또는 '+execTitle();}
 
 const UNIT_DEDUCT={'종일':1,'오전 반차':.5,'오후 반차':.5,'오전 반반차':.25,'오후 반반차':.25};
 const STATUS={
@@ -1097,12 +1119,15 @@ function updateSpecial(picked,deduct){
   const sec=document.getElementById('gaSpSec');if(sec)sec.style.display=isSp?'':'none';
   const steps=stepsPreview(isSp,deduct);
   const stEl=document.getElementById('gaSteps');
-  if(stEl)stEl.textContent=picked.length?stepsText(steps):'—';
+  /* 신청하는 사람(미리보기면 그 직원)이 결재권자면 서버가 1인 결재로 처리한다 */
+  const who=previewEmp()||ST.me;
+  const selfAppr=!!(who&&(who.role==='center'||who.role==='exec'));
+  if(stEl)stEl.textContent=picked.length?(selfAppr?'결재권자 본인 휴가 — '+apprSelfText()+' 1인 결재':stepsText(steps)):'—';
   const b=document.getElementById('gaSpBanner');
   if(!b)return;
   b.innerHTML=isSp?`<div class="notice" style="margin-top:10px">
     선택하신 날짜 중 <b>${spDays.length}일</b>이 마감 구간(월요일/금요일/월말 ${escH(String(cfg('SPECIAL_MONTHEND_DAYS','5')))}일)에 해당합니다.
-    특별 결재로 분류되어 ${centerTitle()}·${execTitle()} 2단계 결재를 거칩니다.
+    ${selfAppr?'특별 결재로 분류되어 사유 입력이 필요합니다. (결재권자 본인 휴가 — '+apprSelfText()+' 1인 결재)':'특별 결재로 분류되어 '+centerTitle()+'·'+execTitle()+' 2단계 결재를 거칩니다.'}
     <ul>${spDays.map(d=>'<li>'+escH(fmtD(d.date))+' ('+dowKo(d.date)+') — '+escH(specialFlags(d.date).join(', '))+'</li>').join('')}</ul>
     </div>`:'';
 }
@@ -1195,6 +1220,14 @@ function progressText(r){
   const as=apprOfReq(r.id);
   if(r.status==='withdrawn')return '신청자 철회';
   if(r.status==='rejected'){const a=as.filter(x=>x.action==='reject')[0];return (a?apprName(a.email)+' ':'')+'반려';}
+  /* 결재권자 본인 휴가 — 1인 결재. 전결 꼬리는 붙이지 않는다 */
+  if(reqByApprover(r)){
+    if(r.status==='approved'){
+      const fin=apprFinalOf(as);
+      return (fin?apprName(fin.email):'')+' 최종 승인'+(fin&&isSelfAppr(r,fin)?' (본인 결재)':'');
+    }
+    return apprSelfText()+' 결재 대기 (1인 결재)';
+  }
   if(r.status==='approved'){
     const last=as[as.length-1];
     return (last?apprName(last.email):'')+' 최종 승인'+(r.steps===1?' (전결)':'');
@@ -1208,7 +1241,8 @@ function withdraw(id,docNo){
   modal('결재 철회','',`<p style="font-size:13.5px;line-height:1.8">문서번호 <b>${escH(docNo)}</b> 를 철회합니다.<br>철회한 문서는 되돌릴 수 없으며, 필요 시 다시 상신해야 합니다.</p>`,
    [['닫기','btn-ghost',closeModal],['철회하기','btn-danger',function(){
      closeModal();
-     rpc('ga_withdraw',{p_id:id}).then(()=>{toast('철회했습니다.','ok');return loadMy().then(()=>go('mybox'));})
+     /* 결재권자 계정은 관리자 데이터(결재 대기함·문서 상세)도 다시 받아야 철회가 반영된다 */
+     rpc('ga_withdraw',{p_id:id}).then(()=>{toast('철회했습니다.','ok');return loadMy().then(()=>ST.admin?loadAdmin():null).then(()=>go('mybox'));})
        .catch(e=>toast(e.message||'철회에 실패했습니다.','err'));
    }]]);
 }
@@ -1280,7 +1314,8 @@ function renderInbox(){
   ${inboxTable('1차 결재 대기 ('+centerTitle()+')',s1,'아직 1차 결재를 기다리는 문서가 없습니다.')}
   ${inboxTable('최종 결재 대기 ('+execTitle()+')',s2,'최종 결재를 기다리는 문서가 없습니다.')}
   <div class="card card-pad"><div class="info">문서를 클릭하면 결재란과 신청 내용 전문을 확인할 수 있습니다.
-  ${isApprover()?'반려 시에는 사유 입력이 필요합니다.':'이 계정에는 결재 권한이 없어 <b>조회만</b> 가능합니다.'}</div></div>
+  ${isApprover()?'반려 시에는 사유 입력이 필요합니다.':'이 계정에는 결재 권한이 없어 <b>조회만</b> 가능합니다.'}
+  <br>결재권자 본인의 휴가는 ${escH(centerTitle())}·${escH(execTitle())} 중 한 분이 승인하면 최종 승인됩니다. 본인 결재도 가능하며 결재 이력에 본인 결재로 남습니다.</div></div>
   ${hrInboxSection()}`);
 }
 /* ---- 본사 신청 현황 (조회 전용) ----
@@ -1346,7 +1381,7 @@ function inboxTable(title,rows,emptyMsg){
       <tbody>${rows.length?rows.map(r=>`
         <tr class="clickable${r.isSpecial?' sp-row':''}" onclick="openDoc('${r.id}')">
           <td class="mono">${escH(r.docNo)}</td>
-          <td class="t-name">${escH(empName(r.empId))}</td>
+          <td class="t-name">${escH(empName(r.empId))}${reqByApprover(r)?'<span class="badge-appr">결재권자</span>':''}</td>
           <td>${escH(typeOf(r).name)}${r.isSpecial?'<span class="badge-sp">특별</span>':''}</td>
           <td>${escH(fmtPeriod(r.dates))}</td>
           <td class="num">${r.deduct?lvF1(r.deduct):'—'}</td>
@@ -1365,23 +1400,28 @@ function decide(id,action){
   const r=findReq(id);if(!r)return;
   if(isHrReq(r)){toast('본사 신청은 GA 에서 결재하지 않습니다.','err');return;}
   const isRej=(action==='reject');
+  /* 본인이 상신한 문서 — 결재권자 본인 휴가는 본인 결재도 허용된다(ga_decide self:true) */
+  const mine=!!(ST.me&&String(ST.me.id)===String(r.empId));
+  const selfOk=mine&&!isRej;
   modal(isRej?'결재 반려':'결재 승인','',`
     <p style="font-size:13.5px;line-height:1.8;margin-bottom:12px">
       문서번호 <b>${escH(r.docNo)}</b> · ${escH(empName(r.empId))} · ${escH(typeOf(r).name)} ${escH(fmtPeriod(r.dates))}
       ${r.isSpecial?'<br><span style="color:var(--st-rej);font-weight:700">특별 결재 건입니다.</span>':''}
+      ${selfOk?'<br><span style="color:var(--warn-str);font-weight:700">본인이 상신한 문서입니다. 승인하면 결재 이력에 본인 결재로 남습니다.</span>':''}
     </p>
     <div class="form-row">
       <label>결재 의견${isRej?'<span class="req">*</span>':' <span class="hint" style="display:inline">(선택)</span>'}</label>
       <textarea class="input" id="dcCmt" style="min-height:70px" placeholder="${isRej?'반려 사유를 입력해 주세요.':'필요 시 의견을 남겨 주세요.'}"></textarea>
     </div>`,
     [['닫기','btn-ghost',closeModal],
-     [isRej?'반려':'승인',isRej?'btn-danger':'btn-approve',function(){
+     [isRej?'반려':(selfOk?'본인 결재로 승인':'승인'),isRej?'btn-danger':'btn-approve',function(){
        const c=(document.getElementById('dcCmt').value||'').trim();
        if(isRej&&!c){toast('반려 사유를 입력해 주세요.','err');return;}
        closeModal();
        rpc('ga_decide',{p_id:id,p_action:action,p_comment:c}).then(d=>{
          toast(isRej?'반려 처리했습니다.':('승인했습니다. (현재 상태: '+stText(d&&d.status)+')'),'ok');
-         return loadAdmin().then(()=>go(ST.page));
+         /* 본인 문서를 결재했으면 내 결재함 데이터(ST.my)도 다시 받는다 */
+         return loadAdmin().then(()=>mine?loadMy():null).then(()=>go(ST.page));
        }).catch(e=>toast(e.message||'결재 처리에 실패했습니다.','err'));
      }]]);
 }
@@ -1396,6 +1436,12 @@ function findReq(id){
      · steps_required=2, 센터장→대표 순차 승인 → 양쪽 서명
      · steps_required=2, 대표가 1단계에서 승인 → 센터장 '생략' / 대표 서명
      · 반려                                    → 반려한 칸에 '반려', 나머지 공란
+   결재권자 본인 휴가(신청자 role 이 센터장·대표, steps·과거 상태와 무관 — 반려·철회 제외)
+     · 본인 칸 = 신청자 role 의 칸(센터장→1차, 대표→최종), 상대 칸 = 나머지
+     · 대기                                    → 본인 칸 '본인' / 상대 칸 대기
+     · 다른 결재권자가 승인                    → 그 결재자 role 칸에 서명 / 본인 칸 '본인'
+                                                 (결재자 role 이 신청자와 같으면 그 칸 서명 / 나머지 '생략')
+     · 본인이 승인                             → 본인 칸 서명 + '본인 결재' / 상대 칸 '생략'
    (위 설명의 '센터장'·'대표'는 역할을 가리키는 말이고, 화면에 찍히는 직함은
     approvers 의 jobTitle 에서 가져온다 — centerTitle() / execTitle()) */
 function apprCells(r){
@@ -1416,6 +1462,21 @@ function apprCells(r){
     return (rej.step===2||byExec)?{c1:blank,c2:sign(rej)}:{c1:sign(rej),c2:blank};
   }
   if(r.status==='withdrawn')return {c1:a1?sign(a1):blank,c2:a2?sign(a2):blank};
+
+  /* 결재권자 본인 휴가 — 1인 결재 */
+  if(reqByApprover(r)){
+    const selfK=(reqApplicant(r).role==='exec')?'c2':'c1', otherK=(selfK==='c1')?'c2':'c1';
+    const out={};
+    const fin=(r.status==='approved')?apprFinalOf(as):null;
+    if(!fin){out[selfK]=mark('본인');out[otherK]=wait;return out;}
+    if(isSelfAppr(r,fin)){out[selfK]=sign(fin)+'<br>'+mark('본인 결재');out[otherK]=mark('생략');return out;}
+    /* 결재자 role — 결재선에서 못 찾으면 기록된 단계로 가늠한다 */
+    const fa=apprOf(fin.email);
+    const finK=((fa?fa.role:(fin.step===2?'exec':'center'))==='exec')?'c2':'c1';
+    out[finK]=sign(fin);
+    out[finK===selfK?otherK:selfK]=(finK===selfK)?mark('생략'):mark('본인');
+    return out;
+  }
 
   /* 대표가 1단계에서 바로 결재한 건(ga_decide: v_role='exec' → 즉시 approved) */
   const execAt1=!!(a1&&!a2&&apprOf(a1.email)&&apprOf(a1.email).role==='exec');
@@ -1464,7 +1525,7 @@ function docSheetHtml(r){
       ${r.isSpecial?`<tr><th>특별 결재 구분</th><td>${escH((r.specialReasons||[]).join(', '))}</td></tr>
       <tr><th>특별 결재 사유</th><td>${escH(r.specialNote)}</td></tr>`:''}
       ${att?`<tr><th>증빙 첨부</th><td>${att}</td></tr>`:''}
-      <tr><th>결재 단계</th><td>${escH(stepsText(r.steps))}</td></tr>
+      <tr><th>결재 단계</th><td>${escH(reqByApprover(r)?'1단계 (결재권자 본인 휴가 · '+apprSelfText()+' 1인 결재)':stepsText(r.steps))}</td></tr>
       <tr><th>현재 상태</th><td>${escH(stText(r.status))}</td></tr>
     </table>
     <div class="doc-foot">
@@ -1478,7 +1539,7 @@ function apprLogHtml(r){
   if(!as.length)return '';
   return `<div class="appr-log no-print">${as.map(a=>`
     <div class="it">
-      <b>${escH(apprName(a.email))}</b> · ${escH(a.step===1?'1차':'최종')} ${a.action==='approve'?'승인':'반려'}
+      <b>${escH(apprName(a.email))}</b>${a.action==='approve'&&isSelfAppr(r,a)?' (본인 결재)':''} · ${escH(a.step===1?'1차':'최종')} ${a.action==='approve'?'승인':'반려'}
       <span class="mt"> · ${escH(fmtDT(a.actedAt))}</span>
       ${a.comment?'<div style="margin-top:4px;white-space:pre-wrap">'+escH(a.comment)+'</div>':''}
     </div>`).join('')}</div>`;
@@ -1515,7 +1576,9 @@ function openDoc(id){
   /* 미리보기 중에는 쓰기 버튼을 하나도 내보내지 않는다 (철회·결재·보관 모두) */
   const pv=isPreview();
   const foot=[['닫기','btn-ghost',closeModal],['인쇄 · PDF 저장','btn-secondary',function(){window.print();}]];
-  if(!pv&&!isAdmin&&(r.status==='submitted'||r.status==='center_approved'))
+  /* 본인 문서면 전체 조회 권한자(결재권자)여도 철회할 수 있다 */
+  const mine=!!(ST.me&&String(ST.me.id)===String(r.empId));
+  if(!pv&&(!isAdmin||mine)&&(r.status==='submitted'||r.status==='center_approved'))
     foot.push(['철회','btn-danger',function(){closeModal();withdraw(r.id,r.docNo);}]);
   if(!pv&&isAdmin&&canAct&&(r.status==='submitted'||r.status==='center_approved')){
     foot.push(['반려','btn-danger',function(){closeModal();decide(r.id,'reject');}]);
