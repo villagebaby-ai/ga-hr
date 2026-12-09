@@ -130,6 +130,7 @@ details.fold summary:hover{color:var(--ink)}
 .pill.none{background:#F0F2F5;color:var(--sub)}
 .pill.ok{background:var(--ok-bg);color:var(--ok)}
 .pill.n{background:#F0F2F5;color:var(--sub);font-weight:500}
+.pill.hand{background:#EAF0F7;color:var(--navy-l);border:1px solid #C9D6E6}
 .reasons .pill{margin:0 4px 3px 0}
 
 /* ===================== KPI ===================== */
@@ -476,7 +477,7 @@ function headHtml(title){
   if(lr.requests!=null)parts.push('요청 <b>'+fmtN(lr.requests)+'</b>');
   if(lr.scanned!=null)parts.push('스캔 <b>'+fmtN(lr.scanned)+'</b>');
   if(lr.watched!=null)parts.push('감시 <b>'+fmtN(lr.watched)+'</b>');
-  let line2='화면 기준 '+escH(fmtDT(d.generatedAt))+(d.startAt?' · 집계 시작 '+escH(fmtD(d.startAt)):'')+' · 영업시간 평일 10:00~18:00 (KST)';
+  let line2='화면 기준 '+escH(fmtDT(d.generatedAt))+(d.startAt?' · 집계 시작 '+escH(fmtD(d.startAt)):'')+' · 영업시간 평일 10:00~18:00 (KST) · 대기 시간은 마지막 수집 시각 기준';
   let warn='';
   if(lr.error)warn+='<div class="err">수집 오류: '+escH(cut(lr.error,160))+'</div>';
   const age=fin?(Date.parse(d.generatedAt||new Date().toISOString())-Date.parse(fin))/60000:null;
@@ -488,12 +489,12 @@ function headHtml(title){
 const STAGE_RANK={escalate:3,alert:2,warn:1,none:0};
 function boardHtml(d){
   const s=d.summary||{},w=s.waiting||{};
-  const kpi=function(cls,k,v,unit){v=n0(v);return '<div class="kpi '+(v===0?'zero':cls)+'"><div class="k">'+k+'</div><div class="v">'+fmtN(v)+'<small>'+unit+'</small></div></div>';};
+  const kpi=function(cls,k,v,unit,tip){v=n0(v);return '<div class="kpi '+(v===0?'zero':cls)+'"'+(tip?' title="'+escH(tip)+'"':'')+'><div class="k">'+k+'</div><div class="v">'+fmtN(v)+'<small>'+unit+'</small></div></div>';};
   let h='<div class="kpis">'+
     kpi('warn','주의 2h+',w.warn,'건')+
     kpi('alert','알림 4h+',w.alert,'건')+
     kpi('esc','에스컬레이션 8h+',w.escalate,'건')+
-    kpi('ok','오늘 해결',s.answeredToday,'건')+
+    kpi('ok','오늘 해결',s.answeredToday,'건','답변·전환(개인톡·통화) 포함')+
     kpi('esc','방치 30일',s.neglected30!=null?s.neglected30:s.neglectedTotal,'건')+
   '</div>';
   h+='<div class="sub-line"><span>감시 중 <b>'+fmtN(s.watching)+'</b></span><span>2h 미만 <b>'+fmtN(w.lt2)+'</b></span><span>접수 대기 <b>'+fmtN(s.intake)+'</b>'+(s.intakeNoGreet!=null?' (인사 없음 <b>'+fmtN(s.intakeNoGreet)+'</b>)':'')+'</span><span>방치 누적 <b>'+fmtN(s.neglectedTotal)+'</b></span></div>';
@@ -543,7 +544,7 @@ function boardHtml(d){
   if(res.length)h+='<div class="table-wrap"><table><thead><tr><th>구분</th><th>질문 → 답변</th><th class="num">걸린 시간 (영업 / 실제)</th><th>질문</th><th>책임</th><th>응답자</th><th></th></tr></thead><tbody>'+
     res.map(function(r){const q=String(r.questionText||'');const long=n0(r.bizH)>=4;
       return '<tr>'+
-      '<td class="nw">'+(r.kind==='intake'?'<span class="pill n">접수</span>':'<span class="pill ok">질문</span>')+'</td>'+
+      '<td class="nw">'+(r.kind==='intake'?'<span class="pill n">접수</span>':r.kind==='handoff'?'<span class="pill hand" title="개인톡·통화 전환">전환</span>':'<span class="pill ok">질문</span>')+'</td>'+
       '<td class="nw">'+escH(fmtWhen(r.customerAt,d.generatedAt))+'<span class="s">→ '+escH(fmtWhen(r.answeredAt,d.generatedAt))+'</span></td>'+
       '<td class="num wait"><b'+(long?' style="color:var(--s-alert)"':'')+'>'+fmtBiz(r.bizH)+'</b><span class="s">실제 '+fmtWall(r.wallH)+'</span></td>'+
       '<td class="q" title="'+escH(q)+'">'+escH(cut(q,60)||'—')+'</td>'+
@@ -551,7 +552,7 @@ function boardHtml(d){
       '<td class="nw">'+escH(r.responder||'—')+(r.responder&&r.owner&&r.responder!==r.owner?'<span class="s">대신 응답</span>':'')+'</td>'+
       '<td class="nw">'+openLink(r.chatUrl)+'</td></tr>';}).join('')+'</tbody></table></div>';
   else h+='<div class="empty">오늘 해결된 질문이 아직 없어요.</div>';
-  h+='</div>';
+  h+='<div class="foot-note">오늘 해결은 답변·전환(개인톡·통화) 포함입니다.</div></div>';
 
   /* 방치 확정 (30일) */
   const neg=(d.neglected||[]).slice().sort(function(a,b){return String(b.closedAt||'').localeCompare(String(a.closedAt||''));});
@@ -593,7 +594,7 @@ function agentsHtml(d){
         '<div></div>'+
       '</div></div>';
   }).join('')+'</div>';
-  h+='<p class="hint" style="margin-top:12px">숫자는 <b>책임 상담사</b>(고객 질문 직전에 말한 상담사) 기준입니다. 채널톡 배정자와 다를 수 있어요. 첫 응답 시간은 영업시간(평일 10~18시) 기준이며, 이번 주는 월요일부터 집계합니다.</p>';
+  h+='<p class="hint" style="margin-top:12px">숫자는 <b>책임 상담사</b>(고객 질문 직전에 말한 상담사) 기준입니다. 채널톡 배정자와 다를 수 있어요. 첫 응답 시간은 영업시간(평일 10~18시) 기준이며, 이번 주는 KST 월요일 00:00부터 집계합니다.</p>';
   return h;
 }
 
@@ -680,7 +681,8 @@ function mockBoard(){
   const resolvedToday=[
     {chatId:'r1',chatUrl:url('r1'),owner:A[0],responder:A[0],customerAt:ago(2.1),answeredAt:ago(1.9),bizH:.2,wallH:.2,questionText:'주문 취소했는데 환불은 며칠 걸려요?',kind:'question'},
     {chatId:'r2',chatUrl:url('r2'),owner:A[1],responder:A[2],customerAt:ago(20),answeredAt:ago(1.2),bizH:4.6,wallH:18.8,questionText:'사이즈 교환 신청했는데 접수됐는지 확인 부탁드려요.',kind:'question'},
-    {chatId:'r3',chatUrl:url('r3'),owner:A[2],responder:A[2],customerAt:ago(.9),answeredAt:ago(.7),bizH:.2,wallH:.2,questionText:'(접수 폼) 상담 희망 시간: 오후',kind:'intake'}
+    {chatId:'r3',chatUrl:url('r3'),owner:A[2],responder:A[2],customerAt:ago(.9),answeredAt:ago(.7),bizH:.2,wallH:.2,questionText:'(접수 폼) 상담 희망 시간: 오후',kind:'intake'},
+    {chatId:'r4',chatUrl:url('r4'),owner:A[0],responder:null,customerAt:ago(3),answeredAt:ago(2.5),bizH:.5,wallH:.5,questionText:'전화로 설명 들을 수 있을까요?',kind:'handoff'}
   ];
   const neglected=[
     {chatId:'n1',chatUrl:url('n1'),owner:A[1],assignee:A[1],customerAt:ago(24*9),closedAt:ago(24*6),bizH:14.0,questionText:'쿠폰이 적용이 안 되는데 확인 부탁드려요.'},
@@ -697,7 +699,7 @@ function mockBoard(){
   return {
     generatedAt:iso(now),startAt:ago(24*60),
     lastRun:{mode:'incremental',startedAt:ago(.25),finishedAt:ago(.22),requests:184,scanned:1260,watched:8,error:null},
-    summary:{watching:8,waiting:{lt2:2,warn:2,alert:2,escalate:2},intake:1,intakeNoGreet:1,answeredToday:3,neglectedTotal:5,neglected30:2},
+    summary:{watching:8,waiting:{lt2:2,warn:2,alert:2,escalate:2},intake:1,intakeNoGreet:1,answeredToday:4,neglectedTotal:5,neglected30:2},
     waiting:waiting,intake:intake,resolvedToday:resolvedToday,neglected:neglected,agents:agents,weekly:weekly
   };
 }
