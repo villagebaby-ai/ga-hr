@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex,nofollow">
+<title>채널톡 상담 모니터링 · GA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* ===================== 디자인 토큰 (GA 휴가 시스템과 동일) ===================== */
+:root{
+  --navy:#1F3A5F; --navy-d:#16293F; --navy-l:#2E527E;
+  --bg:#F5F6F8; --card:#FFFFFF; --line:#DDE1E6;
+  --ink:#1A1D21; --sub:#6B7785; --faint:#9AA0A6;
+  --ok:#1E7B4D; --ok-bg:#E6F3EC;
+  /* 대기 단계 — 주의(2h+) · 알림(4h+) · 에스컬레이션(8h+) */
+  --s-warn:#8A5A00; --s-warn-bg:#FFF4DC;
+  --s-alert:#B45309; --s-alert-bg:#FFEAD5;
+  --s-esc:#B4433C; --s-esc-bg:#FBEDEB;
+  --bar:#A9BBD1;
+  --r:6px; --r-lg:8px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:'Noto Sans KR',-apple-system,BlinkMacSystemFont,'Malgun Gothic',sans-serif;
+  background:var(--bg); color:var(--ink); font-size:14px; line-height:1.6;
+  -webkit-font-smoothing:antialiased;
+}
+h1,h2,h3,h4{font-weight:700;letter-spacing:-.02em;line-height:1.35}
+a{color:var(--navy-l);text-decoration:none}
+a:hover{text-decoration:underline}
+button{font-family:inherit}
+table{border-collapse:collapse;width:100%}
+
+/* ===================== 로그인 · 권한 없음 ===================== */
+.login-screen{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 16px;background:var(--bg)}
+.login-card{width:100%;max-width:380px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-lg);padding:32px 28px}
+.login-brand{border-bottom:2px solid var(--navy);padding-bottom:14px;margin-bottom:20px}
+.login-brand .org{font-size:11px;letter-spacing:.14em;color:var(--sub);font-weight:500}
+.login-brand .nm{font-size:20px;font-weight:700;letter-spacing:-.03em;color:var(--navy);margin-top:4px}
+.login-desc{font-size:12.5px;color:var(--sub);line-height:1.7;margin-bottom:18px}
+.login-msg{margin-top:12px;font-size:12.5px;min-height:18px;white-space:pre-line}
+.login-msg.err{color:var(--s-esc)}
+.login-msg.ok{color:var(--ok)}
+.email-row{display:flex;align-items:stretch;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:#fff}
+.email-row input{border:0;flex:1;min-width:0;padding:10px 12px;font-size:14px;outline:none;font-family:inherit}
+.email-suffix{display:flex;align-items:center;padding:0 10px;background:#F0F2F5;color:var(--sub);font-size:12.5px;border-left:1px solid var(--line);white-space:nowrap}
+.deny-h{font-size:18px;font-weight:700;color:var(--ink);margin-bottom:6px}
+.deny-p{font-size:13px;color:var(--sub);line-height:1.7;margin-bottom:6px}
+.deny-who{font-size:12px;color:var(--faint);margin-bottom:18px}
+
+/* ===================== 폼 · 버튼 ===================== */
+.form-row{margin-bottom:14px}
+.form-row>label{display:block;font-size:12.5px;font-weight:700;color:var(--ink);margin-bottom:6px;letter-spacing:-.01em}
+.form-row .hint{font-weight:400;color:var(--sub);font-size:11.5px;margin-left:4px}
+.input{width:100%;border:1px solid var(--line);border-radius:var(--r);padding:9px 11px;font-size:14px;font-family:inherit;color:var(--ink);background:#fff;outline:none}
+.input:focus{border-color:var(--navy-l);box-shadow:0 0 0 2px rgba(46,82,126,.12)}
+.btn{border:1px solid transparent;border-radius:var(--r);padding:9px 16px;font-size:13.5px;font-weight:700;cursor:pointer;letter-spacing:-.01em;background:#fff;color:var(--ink);transition:background .12s,border-color .12s}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn-primary{background:var(--navy);color:#fff;border-color:var(--navy)}
+.btn-primary:not(:disabled):hover{background:var(--navy-d)}
+.btn-ghost{background:#fff;color:var(--sub);border-color:var(--line)}
+.btn-ghost:not(:disabled):hover{background:#F2F4F6}
+.btn-sm{padding:5px 10px;font-size:12px}
+.btn-block{display:block;width:100%}
+
+/* ===================== 레이아웃 ===================== */
+.topbar{background:var(--navy);color:#fff}
+.topbar-in{max-width:1180px;margin:0 auto;padding:13px 16px;display:flex;align-items:center;gap:12px}
+.topbar .org{font-size:10.5px;letter-spacing:.16em;opacity:.72;font-weight:500}
+.topbar .nm{font-size:16px;font-weight:700;letter-spacing:-.03em;line-height:1.25}
+.topbar .sp{flex:1}
+.topbar .who{font-size:12.5px;opacity:.9;text-align:right;line-height:1.35;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.topbar .out{background:transparent;border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:var(--r);padding:5px 10px;font-size:12px;cursor:pointer;white-space:nowrap}
+.topbar .out:hover{background:rgba(255,255,255,.12)}
+.navbar{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:40}
+.navbar-in{max-width:1180px;margin:0 auto;padding:0 8px;display:flex;gap:2px;align-items:center;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.navbar-in::-webkit-scrollbar{height:0}
+.nav-t{background:none;border:0;border-bottom:2px solid transparent;padding:12px 12px 10px;font-size:13.5px;font-weight:500;color:var(--sub);cursor:pointer;white-space:nowrap}
+.nav-t:hover{color:var(--ink)}
+.nav-t.on{color:var(--navy);font-weight:700;border-bottom-color:var(--navy)}
+.nav-t .cnt{display:inline-block;min-width:18px;padding:0 5px;margin-left:5px;border-radius:9px;background:var(--s-esc);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center}
+.nav-r{margin-left:auto;display:flex;align-items:center;gap:8px;padding:6px 4px;white-space:nowrap}
+.nav-r .auto{font-size:11.5px;color:var(--faint)}
+.mock-bar{background:var(--s-warn-bg);border-bottom:2px solid #E8C87A;color:var(--s-warn);font-size:12.5px;font-weight:700;text-align:center;padding:7px 12px}
+.wrap{max-width:1180px;margin:0 auto;padding:18px 16px 56px}
+.page-h{margin-bottom:14px}
+.page-h h2{font-size:19px;color:var(--ink)}
+.meta{font-size:12px;color:var(--sub);margin-top:4px;line-height:1.7}
+.meta b{color:var(--ink);font-weight:500}
+.meta .err{color:var(--s-esc);font-weight:700}
+.meta .stale{color:var(--s-alert);font-weight:700}
+
+/* ===================== 카드 · 표 ===================== */
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-lg);margin-bottom:14px}
+.card-pad{padding:18px}
+.card-h{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.card-h h3{font-size:14.5px}
+.card-h .sub{font-size:12px;color:var(--sub);font-weight:400}
+.card-h .sp{flex:1}
+.table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table th{background:#F7F8FA;border-bottom:1px solid var(--line);padding:8px 10px;font-size:12px;font-weight:700;color:var(--sub);text-align:left;white-space:nowrap;letter-spacing:-.01em}
+table td{border-bottom:1px solid #EEF0F3;padding:9px 10px;font-size:12.5px;vertical-align:top}
+table tbody tr:last-child td{border-bottom:0}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.nw{white-space:nowrap}
+td .s{display:block;color:var(--sub);font-size:11.5px;font-weight:400}
+td.q{min-width:220px;max-width:380px;word-break:keep-all;overflow-wrap:anywhere}
+td.wait b{font-size:14.5px;font-variant-numeric:tabular-nums}
+tr.esc td{background:#FFF8F7}
+tr.esc td:first-child{box-shadow:inset 3px 0 0 var(--s-esc)}
+.empty{padding:26px 12px;text-align:center;color:var(--faint);font-size:13px}
+.hint{font-size:11.5px;color:var(--sub);line-height:1.65}
+.foot-note{font-size:11.5px;color:var(--sub);line-height:1.65;padding:10px 16px;border-top:1px solid #EEF0F3}
+details.fold{border-top:1px solid var(--line)}
+details.fold summary{cursor:pointer;padding:10px 16px;font-size:12.5px;color:var(--sub);font-weight:500;list-style:none}
+details.fold summary::-webkit-details-marker{display:none}
+details.fold summary::before{content:'▸';display:inline-block;width:14px;color:var(--faint)}
+details.fold[open] summary::before{content:'▾'}
+details.fold summary:hover{color:var(--ink)}
+
+/* ===================== 배지 ===================== */
+.pill{display:inline-block;padding:1px 8px;border-radius:3px;font-size:11.5px;font-weight:700;white-space:nowrap;letter-spacing:-.01em}
+.pill.esc{background:var(--s-esc);color:#fff}
+.pill.alert{background:var(--s-alert-bg);color:var(--s-alert);border:1px solid #F3C9A1}
+.pill.warn{background:var(--s-warn-bg);color:var(--s-warn);border:1px solid #E8C87A}
+.pill.none{background:#F0F2F5;color:var(--sub)}
+.pill.ok{background:var(--ok-bg);color:var(--ok)}
+.pill.n{background:#F0F2F5;color:var(--sub);font-weight:500}
+.reasons .pill{margin:0 4px 3px 0}
+
+/* ===================== KPI ===================== */
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:var(--r-lg);padding:12px 14px}
+.kpi .k{font-size:11.5px;color:var(--sub);font-weight:500}
+.kpi .v{font-size:24px;font-weight:700;margin-top:2px;line-height:1.2;font-variant-numeric:tabular-nums}
+.kpi .v small{font-size:12.5px;font-weight:500;color:var(--sub);margin-left:2px}
+.kpi.warn .v{color:var(--s-warn)}
+.kpi.alert .v{color:var(--s-alert)}
+.kpi.esc{border-color:#E9B8B3}
+.kpi.esc .v{color:var(--s-esc)}
+.kpi.ok .v{color:var(--ok)}
+.kpi.zero .v{color:var(--faint)}
+.sub-line{display:flex;flex-wrap:wrap;gap:4px 16px;background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:8px 14px;font-size:12.5px;color:var(--sub);margin-bottom:14px}
+.sub-line b{color:var(--ink);font-variant-numeric:tabular-nums}
+
+/* ===================== 상담사 ===================== */
+.team-line{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:9px 14px;font-size:12.5px;color:var(--sub);margin-bottom:12px;display:flex;flex-wrap:wrap;gap:4px 16px}
+.team-line b{color:var(--ink);font-variant-numeric:tabular-nums}
+.agents{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.ag{background:var(--card);border:1px solid var(--line);border-radius:var(--r-lg);padding:13px 15px}
+.ag.hot{border-color:#E9B8B3;box-shadow:inset 3px 0 0 var(--s-esc)}
+.ag .nm{font-weight:700;font-size:15px;display:flex;align-items:center;gap:6px}
+.ag .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px 4px;margin-top:8px}
+.ag .grid>div{font-size:11px;color:var(--sub);line-height:1.35}
+.ag .grid b{display:block;font-size:17px;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:1px}
+.ag .grid .z b{color:var(--faint);font-weight:500}
+.ag .grid .warn b{color:var(--s-alert)}
+.ag .grid .bad b{color:var(--s-esc)}
+.ag .sep{grid-column:1/-1;border-top:1px dashed var(--line);margin:2px 0}
+
+/* ===================== 주간 추이 ===================== */
+.minis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:14px}
+.mini{background:var(--card);border:1px solid var(--line);border-radius:var(--r-lg);padding:12px 14px 10px}
+.mini .t{display:flex;align-items:baseline;gap:8px;font-size:12.5px;font-weight:700;color:var(--ink)}
+.mini .t .last{margin-left:auto;font-size:20px;font-variant-numeric:tabular-nums}
+.mini .t .last small{font-size:11.5px;color:var(--sub);font-weight:500;margin-left:2px}
+.mini .d{font-size:11px;color:var(--sub);margin-bottom:6px}
+.bars{display:flex;align-items:flex-end;gap:2px;height:110px;border-bottom:1px solid var(--line);padding-top:16px}
+.bars .col{flex:1 1 0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative;cursor:default}
+.bars .col:hover .bar{filter:brightness(.9)}
+.bars .bar{width:62%;max-width:26px;min-height:1px;background:var(--bar);border-radius:4px 4px 0 0}
+.bars .col.cur .bar{background:var(--navy)}
+.bars .col .lb{position:absolute;font-size:11px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;padding-bottom:2px;line-height:1.2}
+.xlab{display:flex;gap:2px;margin-top:4px}
+.xlab span{flex:1 1 0;text-align:center;font-size:10.5px;color:var(--sub);white-space:nowrap;overflow:hidden}
+.tip{position:fixed;z-index:1000;pointer-events:none;background:var(--navy-d);color:#fff;font-size:12px;line-height:1.5;padding:6px 10px;border-radius:var(--r);box-shadow:0 4px 16px rgba(0,0,0,.2);white-space:nowrap;display:none}
+.tip b{font-variant-numeric:tabular-nums}
+
+/* ===================== 상태 카드 ===================== */
+.state-card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-lg);padding:36px 20px;text-align:center}
+.state-card .h{font-size:16px;font-weight:700;color:var(--ink);margin-bottom:6px}
+.state-card .p{font-size:13px;color:var(--sub);line-height:1.7}
+.loading{color:var(--faint);font-size:13px;padding:40px 0;text-align:center}
+
+/* ===================== 반응형 ===================== */
+@media (max-width:900px){
+  .kpis{grid-template-columns:repeat(3,1fr)}
+  .agents{grid-template-columns:repeat(2,1fr)}
+}
+@media (max-width:640px){
+  .wrap{padding:14px 12px 48px}
+  .kpis{grid-template-columns:repeat(2,1fr)}
+  .kpi .v{font-size:21px}
+  .agents{grid-template-columns:1fr}
+  .minis{grid-template-columns:1fr}
+  .topbar-in{padding:11px 12px}
+  .topbar .nm{font-size:14.5px}
+  .topbar .who{display:none}
+  .nav-r .auto{display:none}
+  .card-h{padding:11px 12px}
+}
+</style>
+</head>
+<body>
+
+<div class="layout" id="layout" style="display:none">
+  <div id="mockBar"></div>
+  <header class="topbar">
+    <div class="topbar-in">
+      <div>
+        <div class="org">VILLAGEBABY · GA</div>
+        <div class="nm">채널톡 상담 모니터링</div>
+      </div>
+      <div class="sp"></div>
+      <div class="who" id="meEmail"></div>
+      <button class="out" onclick="logout(true)">로그아웃</button>
+    </div>
+  </header>
+  <nav class="navbar"><div class="navbar-in" id="navBar"></div></nav>
+  <main class="wrap" id="content"><div class="loading">불러오는 중…</div></main>
+</div>
+<div class="tip" id="tip"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+/* =====================================================================
+   채널톡 상담 모니터링 — ga.villagebaby.kr/monitoring/
+   · 로그인은 GA 휴가 시스템과 같은 이메일 OTP (같은 Supabase 프로젝트)
+   · 백엔드 계약: rpc ct_can_monitor() → boolean
+                  rpc ct_board()       → jsonb (권한 없으면 에러에 ADMIN_ONLY)
+   · 시각은 모두 KST 로 표시한다 (브라우저 시간대와 무관)
+   · ?mock=1 | deny | err | login — 가짜 데이터 미리보기 (서버 호출 없음)
+   ===================================================================== */
+
+/* ===================== Supabase ===================== */
+const SUPA_URL='https://gziprrcxfcfgonyxuxui.supabase.co';
+const SUPA_KEY='sb_publishable_r6KPdTci2rtyCCAEtjuspQ_7Nhs0pRj';
+const MOCK=(new URLSearchParams(location.search).get('mock')||'').toLowerCase();
+const sb=(!MOCK&&window.supabase)?supabase.createClient(SUPA_URL,SUPA_KEY):null;
+
+const REFRESH_MS=5*60*1000;
+const TABS=[['board','대기 보드'],['agents','상담사 주간'],['weekly','주간 추이']];
+const ST={tab:'board',data:null,email:'',timer:null,loading:false,foldOpen:false,loadedAt:0};
+
+function rpc(fn,args){
+  if(MOCK)return mockRpc(fn);
+  return sb.rpc(fn,args||{}).then(function(res){
+    if(res.error){const e=new Error(res.error.message||'요청에 실패했습니다.');e.code=res.error.code;e.raw=res.error;throw e;}
+    return res.data;
+  });
+}
+
+/* ===================== 유틸 ===================== */
+function escH(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function safeUrl(u){u=String(u||'');return /^https?:\/\//i.test(u)?u:'';}
+function n0(v){return (v==null||isNaN(v))?0:Number(v);}
+function fmtN(v){return n0(v).toLocaleString('ko-KR');}
+const DOW=['일','월','화','수','목','금','토'];
+/* ISO → KST 구성요소 */
+function kst(iso){
+  if(!iso)return null;const t=Date.parse(iso);if(isNaN(t))return null;
+  const d=new Date(t+9*3600*1000);
+  return {y:d.getUTCFullYear(),m:d.getUTCMonth()+1,d:d.getUTCDate(),w:d.getUTCDay(),h:d.getUTCHours(),mi:d.getUTCMinutes()};
+}
+function p2(n){return String(n).padStart(2,'0');}
+function fmtDT(iso){const k=kst(iso);if(!k)return '—';return k.m+'/'+k.d+'('+DOW[k.w]+') '+p2(k.h)+':'+p2(k.mi);}
+function fmtD(iso){const k=kst(iso);if(!k)return '—';return k.m+'/'+k.d+'('+DOW[k.w]+')';}
+function fmtHM(iso){const k=kst(iso);if(!k)return '—';return p2(k.h)+':'+p2(k.mi);}
+function sameKstDay(a,b){const x=kst(a),y=kst(b);return !!(x&&y&&x.y===y.y&&x.m===y.m&&x.d===y.d);}
+/* 오늘이면 시각만, 아니면 날짜+시각 */
+function fmtWhen(iso,ref){return sameKstDay(iso,ref)?('오늘 '+fmtHM(iso)):fmtDT(iso);}
+/* 영업시간(h) */
+function fmtBiz(h){if(h==null||isNaN(h))return '—';h=Number(h);if(h<1)return Math.round(h*60)+'분';return h.toFixed(1)+'h';}
+/* 실제 경과(h) */
+function fmtWall(h){if(h==null||isNaN(h))return '—';h=Number(h);if(h<1)return Math.round(h*60)+'분';if(h<24)return h.toFixed(1)+'시간';return (h/24).toFixed(1)+'일';}
+function cut(s,n){s=String(s||'').replace(/\s+/g,' ').trim();return s.length>n?s.slice(0,n)+'…':s;}
+const STAGE={escalate:['에스컬레이션','esc'],alert:['알림','alert'],warn:['주의','warn'],none:['2h 미만','none']};
+function stagePill(s){const x=STAGE[s]||STAGE.none;return '<span class="pill '+x[1]+'">'+x[0]+'</span>';}
+function openLink(u){u=safeUrl(u);return u?'<a href="'+escH(u)+'" target="_blank" rel="noopener noreferrer">열기</a>':'<span class="hint">—</span>';}
+/* 책임/배정 — 다르면 둘 다 */
+function whoCell(owner,assignee){
+  const o=owner||'',a=assignee||'';
+  if(o&&a&&o!==a)return escH(o)+'<span class="s">배정 '+escH(a)+'</span>';
+  if(o)return escH(o);
+  if(a)return '<span class="hint">책임 미상</span><span class="s">배정 '+escH(a)+'</span>';
+  return '<span class="hint">—</span>';
+}
+
+/* ===================== 로그인 (이메일 OTP · GA 와 동일) ===================== */
+function hideLayout(){const lay=document.getElementById('layout');if(lay)lay.style.display='none';}
+function clearScreens(){['loginScreen','denyScreen'].forEach(function(id){const el=document.getElementById(id);if(el)el.remove();});}
+function renderLogin(msg){
+  stopTimer();hideLayout();clearScreens();
+  const wrap=document.createElement('div');wrap.id='loginScreen';wrap.className='login-screen';
+  wrap.innerHTML=`
+    <div class="login-card">
+      <div class="login-brand"><div class="org">VILLAGEBABY · GA</div><div class="nm">채널톡 상담 모니터링</div></div>
+      <p class="login-desc">@villagebaby.kr 이메일로 로그인 코드를 받아 입력하세요.<br>GA 휴가 시스템과 같은 계정입니다.</p>
+      <div id="loginStep1">
+        <div class="form-row"><label>회사 이메일</label>
+          <div class="email-row">
+            <input id="liEmail" autocomplete="username" placeholder="아이디 입력 (예: hs.kim)" onkeydown="if(event.key==='Enter')sendCode()">
+            <span class="email-suffix">@villagebaby.kr</span>
+          </div>
+        </div>
+        <button class="btn btn-primary btn-block" id="liBtn" onclick="sendCode()">인증코드 받기</button>
+      </div>
+      <div id="loginStep2" style="display:none">
+        <div class="form-row"><label>인증코드 <span class="hint" id="liSent"></span></label>
+          <input class="input" id="liCode" inputmode="numeric" placeholder="메일로 받은 코드" onkeydown="if(event.key==='Enter')verifyCode()"></div>
+        <button class="btn btn-primary btn-block" id="liVerify" onclick="verifyCode()">로그인</button>
+        <button class="btn btn-ghost btn-block" style="margin-top:8px" onclick="backToEmail()">이메일 다시 입력</button>
+      </div>
+      <div class="login-msg" id="liMsg"></div>
+    </div>`;
+  document.body.appendChild(wrap);
+  if(msg)liMsg(msg,'err');
+  const f=document.getElementById('liEmail');if(f)f.focus();
+}
+function liMsg(t,type){const el=document.getElementById('liMsg');if(el){el.textContent=t;el.className='login-msg '+(type||'');}}
+function setBusy(id,b){const el=document.getElementById(id);if(!el)return;el.disabled=b;if(b){el.dataset.t=el.textContent;el.textContent='처리 중…';}else if(el.dataset.t){el.textContent=el.dataset.t;}}
+function sendCode(){
+  let email=document.getElementById('liEmail').value.trim().toLowerCase();
+  if(!email){liMsg('아이디를 입력해 주세요.','err');return;}
+  if(email.indexOf('@')<0)email=email+'@villagebaby.kr';
+  if(!/@villagebaby\.kr$/.test(email)){liMsg('@villagebaby.kr 이메일만 사용할 수 있습니다.','err');return;}
+  window._liEmail=email;
+  if(MOCK){showStep2(email);return;}
+  setBusy('liBtn',true);
+  sb.auth.signInWithOtp({email:email,options:{shouldCreateUser:true}}).then(function(res){
+    setBusy('liBtn',false);
+    if(res.error){
+      liMsg(/rate|too many/i.test(res.error.message||'')?'요청이 많습니다. 60초 뒤 다시 시도해 주세요.':'코드 발송에 실패했습니다. 잠시 후 다시 시도해 주세요.','err');
+      return;
+    }
+    showStep2(email);
+  }).catch(function(){setBusy('liBtn',false);liMsg('네트워크 오류. 다시 시도하세요.','err');});
+}
+function showStep2(email){
+  document.getElementById('loginStep1').style.display='none';
+  document.getElementById('loginStep2').style.display='';
+  document.getElementById('liSent').textContent=email;
+  liMsg('인증코드를 메일로 보냈습니다. (10분 내 입력)','ok');
+  document.getElementById('liCode').focus();
+}
+function verifyCode(){
+  const code=document.getElementById('liCode').value.trim();
+  if(!code){liMsg('코드를 입력해 주세요.','err');return;}
+  if(MOCK){ST.email=window._liEmail;enter();return;}
+  setBusy('liVerify',true);
+  sb.auth.verifyOtp({email:window._liEmail,token:code,type:'email'}).then(function(res){
+    if(res.error){setBusy('liVerify',false);liMsg('코드가 올바르지 않거나 만료됐습니다.','err');return;}
+    ST.email=(res.data&&res.data.user&&res.data.user.email)||window._liEmail||'';
+    return enter();
+  }).catch(function(e){setBusy('liVerify',false);liMsg((e&&e.message)||'로그인에 실패했습니다.','err');});
+}
+function backToEmail(){document.getElementById('loginStep1').style.display='';document.getElementById('loginStep2').style.display='none';liMsg('');}
+function logout(ask){
+  if(ask&&!confirm('로그아웃하시겠습니까?'))return;
+  stopTimer();
+  if(MOCK){location.href=location.pathname+'?mock=login';return;}
+  sb.auth.signOut().then(function(){location.reload();}).catch(function(){location.reload();});
+}
+
+/* ===================== 권한 없음 ===================== */
+function renderDenied(){
+  stopTimer();hideLayout();clearScreens();ST.data=null;
+  const wrap=document.createElement('div');wrap.id='denyScreen';wrap.className='login-screen';
+  wrap.innerHTML=`
+    <div class="login-card">
+      <div class="login-brand"><div class="org">VILLAGEBABY · GA</div><div class="nm">채널톡 상담 모니터링</div></div>
+      <div class="deny-h">관리자 화면입니다</div>
+      <p class="deny-p">이 페이지는 GA 관리자·운영 담당자만 볼 수 있어요.</p>
+      <p class="deny-who">${ST.email?escH(ST.email)+' 로 로그인됨':''}</p>
+      <button class="btn btn-ghost btn-block" onclick="logout(false)">로그아웃</button>
+    </div>`;
+  document.body.appendChild(wrap);
+}
+
+/* ===================== 진입 ===================== */
+function showLayout(){
+  clearScreens();
+  document.getElementById('layout').style.display='';
+  document.getElementById('meEmail').textContent=ST.email||'';
+  if(MOCK)document.getElementById('mockBar').innerHTML='<div class="mock-bar">미리보기 · 가짜 데이터입니다 (실제 상담 내용이 아닙니다)</div>';
+}
+function isMissingFn(e){
+  const m=String((e&&e.message)||''),c=String((e&&e.code)||'');
+  return c==='PGRST202'||c==='42883'||/could not find the function|does not exist|schema cache/i.test(m);
+}
+function renderNotReady(e){
+  console.error('[ct-monitor] 백엔드 응답 오류',e&&e.raw?e.raw:e);
+  showLayout();ST.data=null;buildNav();
+  document.getElementById('content').innerHTML=notReadyHtml();
+}
+function notReadyHtml(){
+  return `<div class="state-card">
+    <div class="h">데이터 준비 중 — 백엔드가 아직 연결되지 않았어요</div>
+    <div class="p">잠시 뒤 다시 시도해 주세요. 계속되면 운영 담당자에게 알려 주세요.</div>
+    <div style="margin-top:14px"><button class="btn btn-ghost btn-sm" onclick="retry()">다시 시도</button></div>
+  </div>`;
+}
+function retry(){document.getElementById('content').innerHTML='<div class="loading">불러오는 중…</div>';enter();}
+function enter(){
+  return rpc('ct_can_monitor').then(function(ok){
+    if(ok!==true){renderDenied();return;}
+    showLayout();
+    const h=(location.hash||'').replace('#','');
+    if(TABS.some(function(t){return t[0]===h;}))ST.tab=h;
+    buildNav();
+    document.getElementById('content').innerHTML='<div class="loading">불러오는 중…</div>';
+    return loadBoard(true).then(startTimer);
+  }).catch(function(e){
+    if(/ADMIN_ONLY/.test(String(e&&e.message)))return renderDenied();
+    renderNotReady(e);
+  });
+}
+function loadBoard(manual){
+  if(ST.loading)return Promise.resolve();
+  ST.loading=true;setRefreshBusy(true);
+  return rpc('ct_board').then(function(d){
+    ST.loading=false;setRefreshBusy(false);
+    if(!d||typeof d!=='object'){const e=new Error('빈 응답');throw e;}
+    ST.data=d;ST.loadedAt=Date.now();
+    buildNav();render();
+  }).catch(function(e){
+    ST.loading=false;setRefreshBusy(false);
+    if(/ADMIN_ONLY/.test(String(e&&e.message)))return renderDenied();
+    if(e&&/JWT|not authenticated|401/i.test(String(e.message))&&!MOCK)return renderLogin('세션이 만료됐습니다. 다시 로그인해 주세요.');
+    /* 자동 새로고침 실패는 기존 화면을 유지하고 콘솔에만 남긴다 */
+    if(!manual&&ST.data){console.error('[ct-monitor] 자동 새로고침 실패',e&&e.raw?e.raw:e);return;}
+    renderNotReady(e);
+  });
+}
+function startTimer(){stopTimer();ST.timer=setInterval(function(){if(!document.hidden)loadBoard(false);},REFRESH_MS);}
+function stopTimer(){if(ST.timer){clearInterval(ST.timer);ST.timer=null;}}
+document.addEventListener('visibilitychange',function(){
+  if(!document.hidden&&ST.timer&&ST.data&&Date.now()-ST.loadedAt>REFRESH_MS)loadBoard(false);
+});
+function setRefreshBusy(b){const el=document.getElementById('refreshBtn');if(el){el.disabled=b;el.textContent=b?'불러오는 중…':'↻ 새로고침';}}
+
+/* ===================== 탭 ===================== */
+function buildNav(){
+  const d=ST.data,esc=d&&d.summary&&d.summary.waiting?n0(d.summary.waiting.escalate):0;
+  document.getElementById('navBar').innerHTML=TABS.map(function(t){
+    const badge=(t[0]==='board'&&esc>0)?'<span class="cnt" title="에스컬레이션">'+esc+'</span>':'';
+    return '<button class="nav-t'+(ST.tab===t[0]?' on':'')+'" onclick="go(\''+t[0]+'\')">'+t[1]+badge+'</button>';
+  }).join('')+'<div class="nav-r"><span class="auto">5분마다 자동 갱신</span><button class="btn btn-ghost btn-sm" id="refreshBtn" onclick="'+(ST.data?'loadBoard(true)':'retry()')+'"'+(ST.loading?' disabled':'')+'>'+(ST.loading?'불러오는 중…':'↻ 새로고침')+'</button></div>';
+}
+function go(tab){
+  ST.tab=tab;
+  try{history.replaceState(null,'',location.pathname+location.search+'#'+tab);}catch(e){}
+  buildNav();render();window.scrollTo(0,0);
+}
+function render(){
+  const el=document.getElementById('content');
+  if(!ST.data){el.innerHTML=ST.loading?'<div class="loading">불러오는 중…</div>':notReadyHtml();return;}
+  const fold=document.getElementById('foldLt2');if(fold)ST.foldOpen=fold.open;
+  if(ST.tab==='agents')el.innerHTML=headHtml('상담사 주간')+agentsHtml(ST.data);
+  else if(ST.tab==='weekly'){el.innerHTML=headHtml('주간 추이')+weeklyHtml(ST.data);bindBars();}
+  else el.innerHTML=headHtml('대기 보드')+boardHtml(ST.data);
+}
+
+/* 머리말 — 마지막 수집 시각·요청 수·오류 */
+function headHtml(title){
+  const d=ST.data,lr=d.lastRun||{};
+  const fin=lr.finishedAt||lr.startedAt;
+  const parts=[];
+  parts.push('마지막 수집 <b>'+escH(fin?fmtDT(fin):'기록 없음')+'</b>'+(lr.mode?' · '+escH(lr.mode):''));
+  if(lr.requests!=null)parts.push('요청 <b>'+fmtN(lr.requests)+'</b>');
+  if(lr.scanned!=null)parts.push('스캔 <b>'+fmtN(lr.scanned)+'</b>');
+  if(lr.watched!=null)parts.push('감시 <b>'+fmtN(lr.watched)+'</b>');
+  let line2='화면 기준 '+escH(fmtDT(d.generatedAt))+(d.startAt?' · 집계 시작 '+escH(fmtD(d.startAt)):'')+' · 영업시간 평일 10:00~18:00 (KST)';
+  let warn='';
+  if(lr.error)warn+='<div class="err">수집 오류: '+escH(cut(lr.error,160))+'</div>';
+  const age=fin?(Date.parse(d.generatedAt||new Date().toISOString())-Date.parse(fin))/60000:null;
+  if(age!=null&&age>120)warn+='<div class="stale">수집이 '+(age>=1440?Math.floor(age/1440)+'일':Math.floor(age/60)+'시간')+'째 갱신되지 않았어요. 아래 숫자가 오래됐을 수 있어요.</div>';
+  return '<div class="page-h"><h2>'+escH(title)+'</h2><div class="meta">'+parts.join(' · ')+'<br>'+line2+warn+'</div></div>';
+}
+
+/* ===================== ① 대기 보드 ===================== */
+const STAGE_RANK={escalate:3,alert:2,warn:1,none:0};
+function boardHtml(d){
+  const s=d.summary||{},w=s.waiting||{};
+  const kpi=function(cls,k,v,unit){v=n0(v);return '<div class="kpi '+(v===0?'zero':cls)+'"><div class="k">'+k+'</div><div class="v">'+fmtN(v)+'<small>'+unit+'</small></div></div>';};
+  let h='<div class="kpis">'+
+    kpi('warn','주의 2h+',w.warn,'건')+
+    kpi('alert','알림 4h+',w.alert,'건')+
+    kpi('esc','에스컬레이션 8h+',w.escalate,'건')+
+    kpi('ok','오늘 해결',s.answeredToday,'건')+
+    kpi('esc','방치 30일',s.neglected30!=null?s.neglected30:s.neglectedTotal,'건')+
+  '</div>';
+  h+='<div class="sub-line"><span>감시 중 <b>'+fmtN(s.watching)+'</b></span><span>2h 미만 <b>'+fmtN(w.lt2)+'</b></span><span>접수 대기 <b>'+fmtN(s.intake)+'</b>'+(s.intakeNoGreet!=null?' (인사 없음 <b>'+fmtN(s.intakeNoGreet)+'</b>)':'')+'</span><span>방치 누적 <b>'+fmtN(s.neglectedTotal)+'</b></span></div>';
+
+  /* 대기 표 — 에스컬레이션 상단 고정, 나머지는 영업 대기 긴 순 */
+  const all=(d.waiting||[]).slice().sort(function(a,b){
+    const ea=a.stage==='escalate'?1:0,eb=b.stage==='escalate'?1:0;
+    if(ea!==eb)return eb-ea;
+    return n0(b.bizH)-n0(a.bizH);
+  });
+  const main=all.filter(function(r){return r.stage&&r.stage!=='none';});
+  const low=all.filter(function(r){return !r.stage||r.stage==='none';});
+  const thead='<thead><tr><th>단계</th><th class="num">대기 (영업 / 실제)</th><th>고객</th><th>질문</th><th>책임 / 배정</th><th>사유</th><th></th></tr></thead>';
+  const row=function(r){
+    const q=String(r.questionText||'');
+    return '<tr'+(r.stage==='escalate'?' class="esc"':'')+'>'+
+      '<td class="nw">'+stagePill(r.stage)+(r.status?'<span class="s">'+escH(r.status)+'</span>':'')+'</td>'+
+      '<td class="num wait"><b>'+fmtBiz(r.bizH)+'</b><span class="s">실제 '+fmtWall(r.wallH)+'</span></td>'+
+      '<td class="nw">'+escH(r.customerMasked||'—')+'<span class="s">'+escH(fmtWhen(r.customerAt,d.generatedAt))+'</span></td>'+
+      '<td class="q" title="'+escH(q)+'">'+escH(cut(q,60)||'—')+'</td>'+
+      '<td class="nw">'+whoCell(r.owner,r.assignee)+'</td>'+
+      '<td class="reasons">'+((r.reasons||[]).map(function(x){return '<span class="pill n">'+escH(x)+'</span>';}).join('')||'<span class="hint">—</span>')+'</td>'+
+      '<td class="nw">'+openLink(r.chatUrl)+'</td></tr>';
+  };
+  h+='<div class="card"><div class="card-h"><h3>대기 중</h3><span class="sub">2시간 이상 '+main.length+'건 · 에스컬레이션은 위에 고정</span></div>';
+  if(main.length)h+='<div class="table-wrap"><table>'+thead+'<tbody>'+main.map(row).join('')+'</tbody></table></div>';
+  else h+='<div class="empty">2시간 넘게 기다리는 질문이 없어요.</div>';
+  if(low.length)h+='<details class="fold" id="foldLt2"'+(ST.foldOpen?' open':'')+'><summary>2시간 미만 '+low.length+'건 펼치기</summary><div class="table-wrap"><table>'+thead+'<tbody>'+low.map(row).join('')+'</tbody></table></div></details>';
+  h+='<div class="foot-note">대기 시간은 영업시간(평일 10~18시) 기준입니다. 책임 상담사는 고객 질문 직전에 말한 상담사이고, 채널톡 배정과 다르면 둘 다 표시합니다.</div></div>';
+
+  /* 접수 대기(인사 없음) */
+  const intake=(d.intake||[]).slice().sort(function(a,b){return n0(b.bizH)-n0(a.bizH);});
+  h+='<div class="card"><div class="card-h"><h3>접수 대기 (인사 없음)</h3><span class="sub">접수 폼 뒤 상담사 인사가 없는 채팅 · 영업 4h+ · '+intake.length+'건</span></div>';
+  if(intake.length)h+='<div class="table-wrap"><table><thead><tr><th class="num">대기 (영업 / 실제)</th><th>고객</th><th>접수 시각</th><th>책임 / 배정</th><th></th></tr></thead><tbody>'+
+    intake.map(function(r){return '<tr>'+
+      '<td class="num wait"><b>'+fmtBiz(r.bizH)+'</b><span class="s">실제 '+fmtWall(r.wallH)+'</span></td>'+
+      '<td class="nw">'+escH(r.customerMasked||'—')+'</td>'+
+      '<td class="nw">'+escH(fmtWhen(r.customerAt,d.generatedAt))+'</td>'+
+      '<td class="nw">'+whoCell(r.owner,r.assignee)+'</td>'+
+      '<td class="nw">'+openLink(r.chatUrl)+'</td></tr>';}).join('')+'</tbody></table></div>';
+  else h+='<div class="empty">인사를 기다리는 접수 건이 없어요.</div>';
+  h+='</div>';
+
+  /* 오늘 해결 */
+  const res=(d.resolvedToday||[]).slice().sort(function(a,b){return String(b.answeredAt||'').localeCompare(String(a.answeredAt||''));});
+  h+='<div class="card"><div class="card-h"><h3>오늘 해결</h3><span class="sub">'+res.length+'건 · 최근 답변 순</span></div>';
+  if(res.length)h+='<div class="table-wrap"><table><thead><tr><th>구분</th><th>질문 → 답변</th><th class="num">걸린 시간 (영업 / 실제)</th><th>질문</th><th>책임</th><th>응답자</th><th></th></tr></thead><tbody>'+
+    res.map(function(r){const q=String(r.questionText||'');const long=n0(r.bizH)>=4;
+      return '<tr>'+
+      '<td class="nw">'+(r.kind==='intake'?'<span class="pill n">접수</span>':'<span class="pill ok">질문</span>')+'</td>'+
+      '<td class="nw">'+escH(fmtWhen(r.customerAt,d.generatedAt))+'<span class="s">→ '+escH(fmtWhen(r.answeredAt,d.generatedAt))+'</span></td>'+
+      '<td class="num wait"><b'+(long?' style="color:var(--s-alert)"':'')+'>'+fmtBiz(r.bizH)+'</b><span class="s">실제 '+fmtWall(r.wallH)+'</span></td>'+
+      '<td class="q" title="'+escH(q)+'">'+escH(cut(q,60)||'—')+'</td>'+
+      '<td class="nw">'+escH(r.owner||'—')+'</td>'+
+      '<td class="nw">'+escH(r.responder||'—')+(r.responder&&r.owner&&r.responder!==r.owner?'<span class="s">대신 응답</span>':'')+'</td>'+
+      '<td class="nw">'+openLink(r.chatUrl)+'</td></tr>';}).join('')+'</tbody></table></div>';
+  else h+='<div class="empty">오늘 해결된 질문이 아직 없어요.</div>';
+  h+='</div>';
+
+  /* 방치 확정 (30일) */
+  const neg=(d.neglected||[]).slice().sort(function(a,b){return String(b.closedAt||'').localeCompare(String(a.closedAt||''));});
+  h+='<div class="card"><div class="card-h"><h3>방치 확정 (최근 30일)</h3><span class="sub">답 없이 종료된 질문 · '+neg.length+'건</span></div>';
+  if(neg.length)h+='<div class="table-wrap"><table><thead><tr><th>질문 시각</th><th>종료 시각</th><th class="num">대기 (영업)</th><th>질문</th><th>책임 / 배정</th><th></th></tr></thead><tbody>'+
+    neg.map(function(r){const q=String(r.questionText||'');return '<tr>'+
+      '<td class="nw">'+escH(fmtDT(r.customerAt))+'</td>'+
+      '<td class="nw">'+escH(fmtDT(r.closedAt))+'</td>'+
+      '<td class="num"><b>'+fmtBiz(r.bizH)+'</b></td>'+
+      '<td class="q" title="'+escH(q)+'">'+escH(cut(q,60)||'—')+'</td>'+
+      '<td class="nw">'+whoCell(r.owner,r.assignee)+'</td>'+
+      '<td class="nw">'+openLink(r.chatUrl)+'</td></tr>';}).join('')+'</tbody></table></div>';
+  else h+='<div class="empty">최근 30일 방치 확정 건이 없어요.</div>';
+  h+='</div>';
+  return h;
+}
+
+/* ===================== ② 상담사 주간 ===================== */
+function agentsHtml(d){
+  const list=(d.agents||[]).slice().sort(function(a,b){
+    return n0(b.escalate)-n0(a.escalate)||n0(b.alert)-n0(a.alert)||n0(b.waiting)-n0(a.waiting)||String(a.name||'').localeCompare(String(b.name||''),'ko');
+  });
+  const sum=function(k){return list.reduce(function(t,a){return t+n0(a[k]);},0);};
+  let h='<div class="team-line"><span>상담사 <b>'+list.length+'</b>명</span><span>대기 <b>'+fmtN(sum('waiting'))+'</b></span><span>알림 4h+ <b>'+fmtN(sum('alert'))+'</b></span><span>에스컬레이션 8h+ <b>'+fmtN(sum('escalate'))+'</b></span><span>이번 주 답변 <b>'+fmtN(sum('answeredWeek'))+'</b></span><span>방치 30일 <b>'+fmtN(sum('neglected30'))+'</b></span></div>';
+  if(!list.length)return h+'<div class="card"><div class="empty">표시할 상담사가 없어요.</div></div>';
+  const cell=function(label,v,cls,fmt){const z=n0(v)===0&&!fmt;return '<div class="'+(z?'z':(cls||''))+'">'+label+'<b>'+(fmt?fmt(v):fmtN(v))+'</b></div>';};
+  h+='<div class="agents">'+list.map(function(a){
+    const hot=n0(a.escalate)>0;
+    return '<div class="ag'+(hot?' hot':'')+'"><div class="nm">'+escH(a.name||'(이름 없음)')+(hot?' <span class="pill esc">에스컬레이션 '+n0(a.escalate)+'</span>':'')+'</div>'+
+      '<div class="grid">'+
+        cell('대기',a.waiting,'')+
+        cell('알림 4h+',a.alert,'warn')+
+        cell('에스컬 8h+',a.escalate,'bad')+
+        cell('이번 주 답변',a.answeredWeek,'')+
+        '<div class="sep"></div>'+
+        '<div>첫 응답 중앙값<b>'+fmtBiz(a.medianBizH)+'</b></div>'+
+        '<div>첫 응답 p90<b'+(n0(a.p90BizH)>=4?' style="color:var(--s-alert)"':'')+'>'+fmtBiz(a.p90BizH)+'</b></div>'+
+        cell('방치 30일',a.neglected30,'bad')+
+        '<div></div>'+
+      '</div></div>';
+  }).join('')+'</div>';
+  h+='<p class="hint" style="margin-top:12px">숫자는 <b>책임 상담사</b>(고객 질문 직전에 말한 상담사) 기준입니다. 채널톡 배정자와 다를 수 있어요. 첫 응답 시간은 영업시간(평일 10~18시) 기준이며, 이번 주는 월요일부터 집계합니다.</p>';
+  return h;
+}
+
+/* ===================== ③ 주간 추이 ===================== */
+function wkLabel(ws){const k=kst(String(ws).length<=10?String(ws)+'T00:00:00+09:00':ws);return k?(k.m+'/'+k.d):String(ws||'');}
+function weeklyHtml(d){
+  const wk=(d.weekly||[]).slice().sort(function(a,b){return String(a.weekStart||'').localeCompare(String(b.weekStart||''));}).slice(-8);
+  if(!wk.length)return '<div class="card"><div class="empty">주간 데이터가 아직 없어요.</div></div>';
+  const lastStart=Date.parse(String(wk[wk.length-1].weekStart).length<=10?wk[wk.length-1].weekStart+'T00:00:00+09:00':wk[wk.length-1].weekStart);
+  const ongoing=!isNaN(lastStart)&&Date.parse(d.generatedAt||new Date().toISOString())-lastStart<7*86400000;
+  window._wk=wk;
+  const mini=function(key,title,unit,desc){
+    const vals=wk.map(function(r){return n0(r[key]);});
+    const max=Math.max.apply(null,vals.concat([1]));
+    const last=vals[vals.length-1];
+    return '<div class="mini"><div class="t">'+title+'<span class="last">'+fmtN(last)+'<small>'+unit+(ongoing?' · 이번 주':'')+'</small></span></div><div class="d">'+desc+'</div>'+
+      '<div class="bars" data-key="'+key+'">'+vals.map(function(v,i){
+        const pct=v/max*100,cur=i===vals.length-1,showLb=cur||v===max;
+        return '<div class="col'+(cur?' cur':'')+'" data-i="'+i+'"><div class="bar" style="height:'+(v>0?Math.max(pct,1.5):0)+'%"></div>'+(showLb?'<span class="lb" style="bottom:'+pct+'%">'+fmtN(v)+'</span>':'')+'</div>';
+      }).join('')+'</div>'+
+      '<div class="xlab">'+wk.map(function(r){return '<span>'+escH(wkLabel(r.weekStart))+'</span>';}).join('')+'</div></div>';
+  };
+  let h='<div class="minis">'+
+    mini('questions','질문','건','주간 고객 질문 수')+
+    mini('alert4h','4h+ 알림','건','영업 4시간 넘게 기다린 질문')+
+    mini('neglected','방치','건','답 없이 종료된 질문')+
+  '</div>';
+  h+='<div class="card"><div class="card-h"><h3>최근 '+wk.length+'주</h3><span class="sub">주 시작(월) 기준'+(ongoing?' · 마지막 주는 진행 중':'')+'</span></div><div class="table-wrap"><table><thead><tr><th>주 시작</th><th class="num">질문</th><th class="num">답변</th><th class="num">응답률</th><th class="num">4h+ 알림</th><th class="num">4h+ 비율</th><th class="num">방치</th></tr></thead><tbody>'+
+    wk.slice().reverse().map(function(r,i){
+      const q=n0(r.questions),a=n0(r.answered);
+      const pct=function(x){return q>0?(x/q*100).toFixed(1)+'%':'—';};
+      return '<tr><td class="nw">'+escH(wkLabel(r.weekStart))+' 주'+(i===0&&ongoing?' <span class="pill n">진행 중</span>':'')+'</td>'+
+        '<td class="num">'+fmtN(q)+'</td><td class="num">'+fmtN(a)+'</td><td class="num">'+pct(a)+'</td>'+
+        '<td class="num"'+(n0(r.alert4h)>0?' style="color:var(--s-alert);font-weight:700"':'')+'>'+fmtN(r.alert4h)+'</td><td class="num">'+pct(n0(r.alert4h))+'</td>'+
+        '<td class="num"'+(n0(r.neglected)>0?' style="color:var(--s-esc);font-weight:700"':'')+'>'+fmtN(r.neglected)+'</td></tr>';
+    }).join('')+'</tbody></table></div></div>';
+  return h;
+}
+/* 막대 hover 툴팁 */
+function bindBars(){
+  const tip=document.getElementById('tip');
+  const NAMES={questions:['질문','건'],alert4h:['4h+ 알림','건'],neglected:['방치','건']};
+  document.querySelectorAll('.bars .col').forEach(function(col){
+    const show=function(ev){
+      const key=col.parentNode.getAttribute('data-key'),i=+col.getAttribute('data-i'),r=(window._wk||[])[i];if(!r)return;
+      tip.innerHTML=escH(wkLabel(r.weekStart))+' 주 · '+NAMES[key][0]+' <b>'+fmtN(r[key])+'</b>'+NAMES[key][1]+(key!=='questions'&&n0(r.questions)>0?' ('+(n0(r[key])/n0(r.questions)*100).toFixed(1)+'%)':'');
+      tip.style.display='block';
+      const x=(ev.touches?ev.touches[0].clientX:ev.clientX),y=(ev.touches?ev.touches[0].clientY:ev.clientY);
+      const w=tip.offsetWidth;tip.style.left=Math.max(6,Math.min(window.innerWidth-w-6,x-w/2))+'px';tip.style.top=(y-38)+'px';
+    };
+    col.addEventListener('mousemove',show);
+    col.addEventListener('touchstart',show,{passive:true});
+    col.addEventListener('mouseleave',function(){tip.style.display='none';});
+  });
+}
+window.addEventListener('scroll',function(){const t=document.getElementById('tip');if(t)t.style.display='none';},{passive:true});
+
+/* ===================== 목업 (?mock=…) — 전부 지어낸 데이터 ===================== */
+function mockRpc(fn){
+  return new Promise(function(resolve,reject){setTimeout(function(){
+    if(MOCK==='err'){const e=new Error('Could not find the function public.'+fn+' without parameters in the schema cache');e.code='PGRST202';return reject(e);}
+    if(fn==='ct_can_monitor')return resolve(MOCK!=='deny');
+    if(fn==='ct_board')return MOCK==='deny'?reject(new Error('ADMIN_ONLY')):resolve(mockBoard());
+    reject(new Error('unknown rpc'));
+  },150);});
+}
+function mockBoard(){
+  const now=Date.now();
+  const iso=function(t){return new Date(t+9*3600*1000).toISOString().replace('Z','+09:00').replace(/\.\d+/,'');};
+  const ago=function(h){return iso(now-h*3600*1000);};
+  const A=['김하늘','박서준','이도윤'];
+  const url=function(i){return 'https://example.com/mock-chat/'+i;};
+  const waiting=[
+    {chatId:'m1',stage:'escalate',status:'opened',owner:A[0],assignee:A[1],customerAt:ago(52),bizH:11.5,wallH:52,questionText:'지난번에 안내받은 서류를 다시 보내주실 수 있을까요? 메일함에서 찾을 수가 없어서요. 오늘 중으로 받을 수 있으면 좋겠어요.',reasons:['재문의 2회','계약 고객'],customerMasked:'김**'},
+    {chatId:'m2',stage:'escalate',status:'opened',owner:A[2],assignee:A[2],customerAt:ago(30),bizH:8.6,wallH:30,questionText:'상담 예약 시간을 바꾸고 싶은데 어디서 변경하나요?',reasons:['고객 마지막 발화'],customerMasked:'이**'},
+    {chatId:'m3',stage:'alert',status:'snoozed',owner:A[1],assignee:A[1],customerAt:ago(7),bizH:5.2,wallH:7,questionText:'배송지 주소를 바꾸려고 하는데 이미 출고됐을까요?',reasons:['보류 후 미응답'],customerMasked:'박**'},
+    {chatId:'m4',stage:'alert',status:'opened',owner:A[0],assignee:A[0],customerAt:ago(5),bizH:4.3,wallH:5,questionText:'안내 문자에 있는 링크가 열리지 않아요. 다른 방법이 있을까요?',reasons:[],customerMasked:'최**'},
+    {chatId:'m5',stage:'warn',status:'opened',owner:A[2],assignee:A[0],customerAt:ago(3.4),bizH:3.4,wallH:3.4,questionText:'이벤트 참여했는데 당첨 발표는 언제 나오나요?',reasons:['고객 마지막 발화'],customerMasked:'정**'},
+    {chatId:'m6',stage:'warn',status:'opened',owner:A[1],assignee:A[1],customerAt:ago(2.3),bizH:2.3,wallH:2.3,questionText:'영수증 재발급 가능한가요?',reasons:[],customerMasked:'강**'},
+    {chatId:'m7',stage:'none',status:'opened',owner:A[0],assignee:A[0],customerAt:ago(1.2),bizH:1.2,wallH:1.2,questionText:'회원 탈퇴는 어떻게 하나요?',reasons:[],customerMasked:'윤**'},
+    {chatId:'m8',stage:'none',status:'opened',owner:null,assignee:A[2],customerAt:ago(.4),bizH:.4,wallH:.4,questionText:'포인트 유효기간이 궁금해요.',reasons:[],customerMasked:'한**'}
+  ].map(function(r){r.chatUrl=url(r.chatId);return r;});
+  const intake=[{chatId:'i1',chatUrl:url('i1'),customerAt:ago(6),bizH:4.8,wallH:6,assignee:A[1],owner:null,customerMasked:'오**'}];
+  const resolvedToday=[
+    {chatId:'r1',chatUrl:url('r1'),owner:A[0],responder:A[0],customerAt:ago(2.1),answeredAt:ago(1.9),bizH:.2,wallH:.2,questionText:'주문 취소했는데 환불은 며칠 걸려요?',kind:'question'},
+    {chatId:'r2',chatUrl:url('r2'),owner:A[1],responder:A[2],customerAt:ago(20),answeredAt:ago(1.2),bizH:4.6,wallH:18.8,questionText:'사이즈 교환 신청했는데 접수됐는지 확인 부탁드려요.',kind:'question'},
+    {chatId:'r3',chatUrl:url('r3'),owner:A[2],responder:A[2],customerAt:ago(.9),answeredAt:ago(.7),bizH:.2,wallH:.2,questionText:'(접수 폼) 상담 희망 시간: 오후',kind:'intake'}
+  ];
+  const neglected=[
+    {chatId:'n1',chatUrl:url('n1'),owner:A[1],assignee:A[1],customerAt:ago(24*9),closedAt:ago(24*6),bizH:14.0,questionText:'쿠폰이 적용이 안 되는데 확인 부탁드려요.'},
+    {chatId:'n2',chatUrl:url('n2'),owner:A[0],assignee:A[2],customerAt:ago(24*20),closedAt:ago(24*17),bizH:9.5,questionText:'지난달 결제 내역을 받아볼 수 있을까요?'}
+  ];
+  const agents=[
+    {name:A[0],waiting:3,alert:1,escalate:1,answeredWeek:64,medianBizH:.15,p90BizH:2.4,neglected30:1},
+    {name:A[1],waiting:2,alert:1,escalate:0,answeredWeek:51,medianBizH:.3,p90BizH:4.6,neglected30:1},
+    {name:A[2],waiting:2,alert:0,escalate:1,answeredWeek:47,medianBizH:.1,p90BizH:1.8,neglected30:0}
+  ];
+  const mon=new Date(now+9*3600*1000);mon.setUTCHours(0,0,0,0);mon.setUTCDate(mon.getUTCDate()-((mon.getUTCDay()+6)%7));
+  const Q=[212,240,198,231,256,244,229,138],AL=[14,11,12,9,8,7,6,4],NG=[3,2,2,1,2,1,0,1];
+  const weekly=Q.map(function(q,i){const t=new Date(mon.getTime()-(7-i)*7*86400000);return {weekStart:t.toISOString().slice(0,10),questions:q,answered:q-NG[i]-Math.round(q*.01),alert4h:AL[i],neglected:NG[i]};});
+  return {
+    generatedAt:iso(now),startAt:ago(24*60),
+    lastRun:{mode:'incremental',startedAt:ago(.25),finishedAt:ago(.22),requests:184,scanned:1260,watched:8,error:null},
+    summary:{watching:8,waiting:{lt2:2,warn:2,alert:2,escalate:2},intake:1,intakeNoGreet:1,answeredToday:3,neglectedTotal:5,neglected30:2},
+    waiting:waiting,intake:intake,resolvedToday:resolvedToday,neglected:neglected,agents:agents,weekly:weekly
+  };
+}
+
+/* ===================== 부팅 ===================== */
+function boot(){
+  if(MOCK){
+    if(MOCK==='login')return renderLogin();
+    ST.email='mock.user@villagebaby.kr';return enter();
+  }
+  if(!sb){renderNotReady(new Error('supabase-js 로딩 실패'));return;}
+  sb.auth.getSession().then(function(res){
+    if(res.data&&res.data.session){
+      ST.email=(res.data.session.user&&res.data.session.user.email)||'';
+      enter();
+    }else renderLogin();
+  }).catch(function(){renderLogin();});
+}
+boot();
+</script>
+</body>
+</html>
