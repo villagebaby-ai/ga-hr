@@ -233,13 +233,15 @@ details.fold summary:hover{color:var(--ink)}
    · 백엔드 계약: rpc ct_can_monitor() → boolean
                   rpc ct_board()       → jsonb (권한 없으면 에러에 ADMIN_ONLY)
    · 시각은 모두 KST 로 표시한다 (브라우저 시간대와 무관)
-   · ?mock=1 | deny | err | login — 가짜 데이터 미리보기 (서버 호출 없음)
+   · ?mock=1 | deny | err | login — 가짜 데이터 미리보기 (서버 호출 없음, 로컬에서만)
    ===================================================================== */
 
 /* ===================== Supabase ===================== */
 const SUPA_URL='https://gziprrcxfcfgonyxuxui.supabase.co';
 const SUPA_KEY='sb_publishable_r6KPdTci2rtyCCAEtjuspQ_7Nhs0pRj';
-const MOCK=(new URLSearchParams(location.search).get('mock')||'').toLowerCase();
+/* 목업은 로컬(localhost·127.0.0.1)에서만 — 라이브에서는 ?mock= 를 무시하고 정상 로그인 흐름으로 간다 */
+const IS_LOCAL=/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+const MOCK=IS_LOCAL?(new URLSearchParams(location.search).get('mock')||'').toLowerCase():'';
 const sb=(!MOCK&&window.supabase)?supabase.createClient(SUPA_URL,SUPA_KEY):null;
 
 const REFRESH_MS=5*60*1000;
