@@ -574,6 +574,20 @@ function boardHtml(d){
   if(low.length)h+='<details class="fold" id="foldLt2"'+(ST.foldOpen?' open':'')+'><summary>2시간 미만 '+low.length+'건 펼치기</summary><div class="table-wrap"><table>'+thead+'<tbody>'+low.map(row).join('')+'</tbody></table></div></details>';
   h+='<div class="foot-note">대기 시간은 영업시간(평일 10~18시) 기준입니다. 책임 상담사는 고객 질문 직전에 말한 상담사이고, 채널톡 배정과 다르면 둘 다 표시합니다.</div></div>';
 
+  /* 방치 확정 (30일) */
+  const neg=(d.neglected||[]).slice().sort(function(a,b){return String(b.closedAt||'').localeCompare(String(a.closedAt||''));});
+  h+='<div class="card"><div class="card-h"><h3>방치 확정 (최근 30일)</h3><span class="sub">답 없이 종료된 질문 · '+neg.length+'건</span></div>';
+  if(neg.length)h+='<div class="table-wrap"><table><thead><tr><th>질문 시각</th><th>종료 시각</th><th class="num">대기 (영업)</th><th>질문</th><th>책임 / 배정</th><th></th></tr></thead><tbody>'+
+    neg.map(function(r){const q=String(r.questionText||'');return '<tr>'+
+      '<td class="nw">'+escH(fmtDT(r.customerAt))+'</td>'+
+      '<td class="nw">'+escH(fmtDT(r.closedAt))+'</td>'+
+      '<td class="num"><b>'+fmtBiz(r.bizH)+'</b></td>'+
+      '<td class="q" title="'+escH(q)+'">'+escH(cut(q,60)||'—')+'</td>'+
+      '<td class="nw">'+whoCell(r.owner,r.assignee)+'</td>'+
+      '<td class="nw">'+openLink(r.chatUrl)+'</td></tr>';}).join('')+'</tbody></table></div>';
+  else h+='<div class="empty">최근 30일 방치 확정 건이 없어요.</div>';
+  h+='</div>';
+
   /* 접수 대기(인사 없음) */
   const IRANK={escalate:4,alert:3,warn:2,morning:1};
   const intake=(d.intake||[]).slice().sort(function(a,b){return (IRANK[b.stage]||0)-(IRANK[a.stage]||0)||n0(b.bizH)-n0(a.bizH);});
@@ -606,20 +620,6 @@ function boardHtml(d){
       '<td class="nw">'+openLink(r.chatUrl)+'</td></tr>';}).join('')+'</tbody></table></div>';
   else h+='<div class="empty">오늘 해결된 질문이 아직 없어요.</div>';
   h+='<div class="foot-note">오늘 해결은 답변·전환(개인톡·통화) 포함입니다.</div></div>';
-
-  /* 방치 확정 (30일) */
-  const neg=(d.neglected||[]).slice().sort(function(a,b){return String(b.closedAt||'').localeCompare(String(a.closedAt||''));});
-  h+='<div class="card"><div class="card-h"><h3>방치 확정 (최근 30일)</h3><span class="sub">답 없이 종료된 질문 · '+neg.length+'건</span></div>';
-  if(neg.length)h+='<div class="table-wrap"><table><thead><tr><th>질문 시각</th><th>종료 시각</th><th class="num">대기 (영업)</th><th>질문</th><th>책임 / 배정</th><th></th></tr></thead><tbody>'+
-    neg.map(function(r){const q=String(r.questionText||'');return '<tr>'+
-      '<td class="nw">'+escH(fmtDT(r.customerAt))+'</td>'+
-      '<td class="nw">'+escH(fmtDT(r.closedAt))+'</td>'+
-      '<td class="num"><b>'+fmtBiz(r.bizH)+'</b></td>'+
-      '<td class="q" title="'+escH(q)+'">'+escH(cut(q,60)||'—')+'</td>'+
-      '<td class="nw">'+whoCell(r.owner,r.assignee)+'</td>'+
-      '<td class="nw">'+openLink(r.chatUrl)+'</td></tr>';}).join('')+'</tbody></table></div>';
-  else h+='<div class="empty">최근 30일 방치 확정 건이 없어요.</div>';
-  h+='</div>';
 
   /* 카톡 전환 — 알림 대상 아님, 접힘 기본 */
   const kk=(d.kakao||[]).slice().sort(function(a,b){return String(b.lastCustomerAt||'').localeCompare(String(a.lastCustomerAt||''));});
