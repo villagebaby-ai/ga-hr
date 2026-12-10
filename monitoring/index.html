@@ -136,6 +136,35 @@ details.fold summary:hover{color:var(--ink)}
 .pill.past{background:#EEF0F3;color:var(--faint);border:1px solid var(--line);font-weight:500;margin-top:3px}
 tr.past td{opacity:.55}
 td .hold{color:var(--sub)}
+.pill.morn{background:#E6F0FB;color:#2F6DB5;border:1px solid #C3D8F0}
+.pill.night{background:#EEF0F6;color:#4B5A7A;font-weight:500;font-size:11px;padding:0 6px;margin-left:4px}
+.kpi .pre{font-size:11px;color:#2F6DB5;font-weight:700;margin-bottom:2px}
+.kpi .pre.z{color:var(--faint);font-weight:500}
+/* 근태 매트릭스 */
+.att-bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:#fff}
+.seg button{background:#fff;border:0;border-right:1px solid var(--line);padding:6px 12px;font-size:12.5px;color:var(--sub);cursor:pointer}
+.seg button:last-child{border-right:0}
+.seg button.on{background:var(--navy);color:#fff;font-weight:700}
+.att-legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:var(--sub);align-items:center}
+.att-legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:4px;border:1px solid var(--line)}
+.att-copied{font-size:12px;color:var(--ok);font-weight:700}
+table.att th,table.att td{text-align:center;padding:7px 6px;white-space:nowrap}
+table.att th{font-size:11px;line-height:1.35}
+table.att th:first-child,table.att td:first-child{position:sticky;left:0;z-index:1;background:#fff;text-align:left;padding-left:12px;box-shadow:inset -1px 0 0 var(--line)}
+table.att thead th:first-child{background:#F7F8FA}
+table.att td.c{min-width:56px;font-variant-numeric:tabular-nums;cursor:pointer;font-size:12.5px}
+table.att td.c:hover{outline:2px solid var(--navy-l);outline-offset:-2px}
+table.att td.c.early{background:#E6F3EC;color:var(--ok);font-weight:700}
+table.att td.c.late{background:#FFEAD5;color:var(--s-alert);font-weight:700}
+table.att td.c.none{color:var(--faint);cursor:default}
+table.att td.c.none:hover{outline:0}
+table.att .off{opacity:.45}
+.pop{position:absolute;z-index:950;background:#fff;border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:0 8px 28px rgba(20,28,38,.18);padding:10px 12px;min-width:190px;font-size:12.5px}
+.pop .h{font-weight:700;margin-bottom:6px;font-size:12.5px;padding-right:16px}
+.pop .it{display:flex;gap:10px;align-items:center;padding:3px 0;border-top:1px solid #F0F2F5}
+.pop .it b{font-variant-numeric:tabular-nums;min-width:40px}
+.pop .x{position:absolute;top:4px;right:8px;background:none;border:0;color:var(--sub);font-size:16px;cursor:pointer}
 .pill.hand{background:#EAF0F7;color:var(--navy-l);border:1px solid #C9D6E6}
 .reasons .pill{margin:0 4px 3px 0}
 
@@ -257,11 +286,11 @@ const MOCK=IS_LOCAL?(new URLSearchParams(location.search).get('mock')||'').toLow
 const sb=(!MOCK&&window.supabase)?supabase.createClient(SUPA_URL,SUPA_KEY):null;
 
 const REFRESH_MS=5*60*1000;
-const TABS=[['board','대기 보드'],['agents','상담사 주간'],['weekly','주간 추이']];
-const ST={tab:'board',data:null,email:'',timer:null,loading:false,foldOpen:false,loadedAt:0};
+const TABS=[['board','대기 보드'],['agents','상담사 주간'],['weekly','주간 추이'],['attendance','근태']];
+const ST={att:{days:14,data:null,loading:false,err:null},tab:'board',data:null,email:'',timer:null,loading:false,foldOpen:false,loadedAt:0};
 
 function rpc(fn,args){
-  if(MOCK)return mockRpc(fn);
+  if(MOCK)return mockRpc(fn,args);
   return sb.rpc(fn,args||{}).then(function(res){
     if(res.error){const e=new Error(res.error.message||'요청에 실패했습니다.');e.code=res.error.code;e.raw=res.error;throw e;}
     return res.data;
@@ -292,11 +321,12 @@ function fmtBiz(h){if(h==null||isNaN(h))return '—';h=Number(h);if(h<1)return M
 /* 실제 경과(h) */
 function fmtWall(h){if(h==null||isNaN(h))return '—';h=Number(h);if(h<1)return Math.round(h*60)+'분';if(h<24)return h.toFixed(1)+'시간';return (h/24).toFixed(1)+'일';}
 function cut(s,n){s=String(s||'').replace(/\s+/g,' ').trim();return s.length>n?s.slice(0,n)+'…':s;}
-const STAGE={escalate:['에스컬레이션','esc'],alert:['알림','alert'],warn:['주의','warn'],none:['2h 미만','none']};
+const STAGE={escalate:['에스컬레이션','esc'],alert:['알림','alert'],warn:['주의','warn'],morning:['아침 처리','morn'],none:['2h 미만','none']};
 const PAST_PILL='<span class="pill past" title="모니터링 시작(12/9 12:00) 이전 건">12/9 이전</span>';
 const CLOCK='<svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 3.2V6l2 1.3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
 function promPill(stage){const x=STAGE[stage]||STAGE.none;return '<span class="pill prom '+x[1]+'" title="상담사가 확인 후 답하겠다고 한 뒤 답이 없는 건 · 약속 시각부터 잼">'+CLOCK+'약속 후 미이행</span>';}
-function stagePill(s){const x=STAGE[s]||STAGE.none;return '<span class="pill '+x[1]+'">'+x[0]+'</span>';}
+function stagePill(s,noneLabel){const x=STAGE[s]||STAGE.none;return '<span class="pill '+x[1]+'">'+((!STAGE[s]||s==='none')&&noneLabel?noneLabel:x[0])+'</span>';}
+const NIGHT='<span class="pill night" title="영업시간 밖(밤사이)에 들어온 건">밤새</span>';
 function openLink(u){u=safeUrl(u);return u?'<a href="'+escH(u)+'" target="_blank" rel="noopener noreferrer">열기</a>':'<span class="hint">—</span>';}
 /* 책임/배정 — 다르면 둘 다 */
 function whoCell(owner,assignee){
@@ -444,6 +474,7 @@ function loadBoard(manual){
     if(!d||typeof d!=='object'){const e=new Error('빈 응답');throw e;}
     ST.data=d;ST.loadedAt=Date.now();
     buildNav();render();
+    if(ST.tab==='attendance'&&ST.att.data)loadAtt();
   }).catch(function(e){
     ST.loading=false;setRefreshBusy(false);
     if(/ADMIN_ONLY/.test(String(e&&e.message)))return renderDenied();
@@ -471,7 +502,7 @@ function buildNav(){
 function go(tab){
   ST.tab=tab;
   try{history.replaceState(null,'',location.pathname+location.search+'#'+tab);}catch(e){}
-  buildNav();render();window.scrollTo(0,0);
+  closePop();buildNav();render();window.scrollTo(0,0);
 }
 function render(){
   const el=document.getElementById('content');
@@ -479,6 +510,7 @@ function render(){
   const fold=document.getElementById('foldLt2');if(fold)ST.foldOpen=fold.open;
   if(ST.tab==='agents')el.innerHTML=headHtml('상담사 주간')+agentsHtml(ST.data);
   else if(ST.tab==='weekly'){el.innerHTML=headHtml('주간 추이')+weeklyHtml(ST.data);bindBars();}
+  else if(ST.tab==='attendance'){el.innerHTML=headHtml('근태')+attHtml();afterAtt();if(!ST.att.data&&!ST.att.loading&&!ST.att.err)loadAtt();}
   else el.innerHTML=headHtml('대기 보드')+boardHtml(ST.data);
 }
 
@@ -496,7 +528,7 @@ function headHtml(title){
   if(lr.error)warn+='<div class="err">수집 오류: '+escH(cut(lr.error,160))+'</div>';
   const age=fin?(Date.parse(d.generatedAt||new Date().toISOString())-Date.parse(fin))/60000:null;
   if(age!=null&&age>120)warn+='<div class="stale">수집이 '+(age>=1440?Math.floor(age/1440)+'일':Math.floor(age/60)+'시간')+'째 갱신되지 않았어요. 아래 숫자가 오래됐을 수 있어요.</div>';
-  const promNote=(title==='대기 보드')?'<br>약속 후 미이행 = 상담사가 &#39;잠시만요·확인해서 보내드릴게요&#39;라고 한 뒤 답이 없는 건. 약속 시각부터 잽니다.':'';
+  const promNote=(title==='대기 보드')?'<br>영업시간 밖에 온 건은 9시부터 아침 처리 대상, 10시 주의 · 11시 알림 · 12시 에스컬레이션.<br>약속 후 미이행 = 상담사가 &#39;잠시만요·확인해서 보내드릴게요&#39;라고 한 뒤 답이 없는 건. 약속 시각부터 잽니다.':'';
   return '<div class="page-h"><h2>'+escH(title)+'</h2><div class="meta">'+parts.join(' · ')+'<br>'+line2+promNote+warn+'</div></div>';
 }
 
@@ -504,9 +536,9 @@ function headHtml(title){
 const STAGE_RANK={escalate:3,alert:2,warn:1,none:0};
 function boardHtml(d){
   const s=d.summary||{},w=s.waiting||{};
-  const kpi=function(cls,k,v,unit,tip){v=n0(v);return '<div class="kpi '+(v===0?'zero':cls)+'"'+(tip?' title="'+escH(tip)+'"':'')+'><div class="k">'+k+'</div><div class="v">'+fmtN(v)+'<small>'+unit+'</small></div></div>';};
+  const kpi=function(cls,k,v,unit,tip,pre){v=n0(v);return '<div class="kpi '+(v===0?'zero':cls)+'"'+(tip?' title="'+escH(tip)+'"':'')+'>'+(pre||'')+'<div class="k">'+k+'</div><div class="v">'+fmtN(v)+'<small>'+unit+'</small></div></div>';};
   let h='<div class="kpis">'+
-    kpi('warn','주의 2h+',w.warn,'건')+
+    kpi('warn','주의 2h+',w.warn,'건',null,w.morning!=null?'<div class="pre'+(n0(w.morning)?'':' z')+'">아침 처리 '+fmtN(w.morning)+'건</div>':'')+
     kpi('alert','알림 4h+',w.alert,'건')+
     kpi('esc','에스컬레이션 8h+',w.escalate,'건')+
     kpi('ok','오늘 해결',s.answeredToday,'건','답변·전환(개인톡·통화) 포함')+
@@ -530,7 +562,7 @@ function boardHtml(d){
     return '<tr'+(cls.length?' class="'+cls.join(' ')+'"':'')+'>'+
       '<td class="nw">'+stagePill(r.stage)+(prom?'<br>'+promPill(r.stage):'')+(r.isPast?'<br>'+PAST_PILL:'')+'</td>'+
       '<td class="num wait"><b>'+fmtBiz(r.bizH)+'</b><span class="s">실제 '+fmtWall(r.wallH)+'</span></td>'+
-      '<td class="nw">'+escH(r.customerMasked||'—')+'<span class="s">'+escH(fmtWhen(r.customerAt,d.generatedAt))+'</span></td>'+
+      '<td class="nw">'+escH(r.customerMasked||'—')+(r.overnight?NIGHT:'')+'<span class="s">'+escH(fmtWhen(r.customerAt,d.generatedAt))+'</span></td>'+
       '<td class="q" title="'+escH(prom?'상담사: '+q:q)+'">'+(prom?'<span class="hold">상담사: '+escH(cut(q,60)||'—')+'</span>':escH(cut(q,60)||'—'))+'</td>'+
       '<td class="nw">'+whoCell(r.owner,r.assignee)+(prom?'<span class="s">약속한 상담사</span>':'')+'</td>'+
       '<td class="reasons">'+((r.reasons||[]).map(function(x){return '<span class="pill n">'+escH(x)+'</span>';}).join('')||'<span class="hint">—</span>')+'</td>'+
@@ -543,17 +575,21 @@ function boardHtml(d){
   h+='<div class="foot-note">대기 시간은 영업시간(평일 10~18시) 기준입니다. 책임 상담사는 고객 질문 직전에 말한 상담사이고, 채널톡 배정과 다르면 둘 다 표시합니다.</div></div>';
 
   /* 접수 대기(인사 없음) */
-  const intake=(d.intake||[]).slice().sort(function(a,b){return n0(b.bizH)-n0(a.bizH);});
-  h+='<div class="card"><div class="card-h"><h3>접수 대기 (인사 없음)</h3><span class="sub">접수 폼 뒤 상담사 인사가 없는 채팅 · 영업 4h+ · '+intake.length+'건</span></div>';
-  if(intake.length)h+='<div class="table-wrap"><table><thead><tr><th class="num">대기 (영업 / 실제)</th><th>고객</th><th>접수 시각</th><th>책임 / 배정</th><th></th></tr></thead><tbody>'+
-    intake.map(function(r){return '<tr'+(r.isPast?' class="past"':'')+'>'+
-      '<td class="num wait"><b>'+fmtBiz(r.bizH)+'</b><span class="s">실제 '+fmtWall(r.wallH)+'</span>'+(r.isPast?PAST_PILL:'')+'</td>'+
-      '<td class="nw">'+escH(r.customerMasked||'—')+'</td>'+
+  const IRANK={escalate:4,alert:3,warn:2,morning:1};
+  const intake=(d.intake||[]).slice().sort(function(a,b){return (IRANK[b.stage]||0)-(IRANK[a.stage]||0)||n0(b.bizH)-n0(a.bizH);});
+  const ist=s.intakeStages||null;
+  const istTxt=ist?[['morning','아침 처리'],['warn','주의'],['alert','알림'],['escalate','에스컬레이션']].map(function(x){return x[1]+' <b>'+fmtN(ist[x[0]])+'</b>';}).join(' · '):'';
+  h+='<div class="card"><div class="card-h"><h3>접수 대기 (인사 없음)</h3><span class="sub">'+intake.length+'건'+(istTxt?' · '+istTxt:'')+'</span></div>';
+  if(intake.length)h+='<div class="table-wrap"><table><thead><tr><th>단계</th><th class="num">대기 (영업 / 실제)</th><th>고객</th><th>접수 시각</th><th>책임 / 배정</th><th></th></tr></thead><tbody>'+
+    intake.map(function(r){return '<tr'+(r.isPast?' class="past"':(r.stage==='escalate'?' class="esc"':''))+'>'+
+      '<td class="nw">'+stagePill(r.stage,'1h 미만')+(r.isPast?'<br>'+PAST_PILL:'')+'</td>'+
+      '<td class="num wait"><b>'+fmtBiz(r.bizH)+'</b><span class="s">실제 '+fmtWall(r.wallH)+'</span></td>'+
+      '<td class="nw">'+escH(r.customerMasked||'—')+(r.overnight?NIGHT:'')+'</td>'+
       '<td class="nw">'+escH(fmtWhen(r.customerAt,d.generatedAt))+'</td>'+
       '<td class="nw">'+whoCell(r.owner,r.assignee)+'</td>'+
       '<td class="nw">'+openLink(r.chatUrl)+'</td></tr>';}).join('')+'</tbody></table></div>';
   else h+='<div class="empty">인사를 기다리는 접수 건이 없어요.</div>';
-  h+='</div>';
+  h+='<div class="foot-note">접수 폼 뒤 상담사 인사가 없는 채팅입니다. 접수 후 영업 1시간 주의 · 2시간 알림 · 4시간 에스컬레이션.</div></div>';
 
   /* 오늘 해결 */
   const res=(d.resolvedToday||[]).slice().sort(function(a,b){return String(b.answeredAt||'').localeCompare(String(a.answeredAt||''));});
@@ -584,7 +620,120 @@ function boardHtml(d){
       '<td class="nw">'+openLink(r.chatUrl)+'</td></tr>';}).join('')+'</tbody></table></div>';
   else h+='<div class="empty">최근 30일 방치 확정 건이 없어요.</div>';
   h+='</div>';
+
+  /* 카톡 전환 — 알림 대상 아님, 접힘 기본 */
+  const kk=(d.kakao||[]).slice().sort(function(a,b){return String(b.lastCustomerAt||'').localeCompare(String(a.lastCustomerAt||''));});
+  const kn=s.kakao!=null?n0(s.kakao):kk.length;
+  h+='<div class="card"><details class="fold" style="border-top:0"><summary>카톡 전환 '+fmtN(kn)+'건 펼치기 <span class="hint">· 상담사가 카톡·개인톡으로 넘긴 뒤 들어온 고객 메시지</span></summary>';
+  if(kk.length)h+='<div class="table-wrap"><table><thead><tr><th>전환 시각</th><th>마지막 고객 메시지</th><th>고객</th><th>책임 / 배정</th><th></th></tr></thead><tbody>'+
+    kk.map(function(r){return '<tr>'+
+      '<td class="nw">'+escH(fmtWhen(r.kakaoAt,d.generatedAt))+'</td>'+
+      '<td class="nw">'+escH(fmtWhen(r.lastCustomerAt,d.generatedAt))+'</td>'+
+      '<td class="nw">'+escH(r.customerMasked||'—')+'</td>'+
+      '<td class="nw">'+whoCell(r.owner,r.assignee)+'</td>'+
+      '<td class="nw">'+openLink(r.chatUrl)+'</td></tr>';}).join('')+'</tbody></table></div>';
+  else h+='<div class="empty">카톡 전환 뒤 들어온 메시지가 없어요.</div>';
+  h+='<div class="foot-note">카톡·개인톡으로 넘어간 대화라 대기 알림 대상이 아닙니다. 채널톡에 남은 메시지를 놓치지 않도록 참고용으로만 보여 줍니다.</div></details></div>';
   return h;
+}
+
+/* ===================== ④ 근태 ===================== */
+/* 공휴일(대체공휴일 포함) — 주말과 함께 열을 흐리게. 서버가 주지 않으므로 프런트에 둔다. 매년 갱신 필요 */
+const KR_HOLIDAYS={
+  '2026-01-01':1,'2026-02-16':1,'2026-02-17':1,'2026-02-18':1,'2026-03-02':1,'2026-05-05':1,'2026-05-25':1,'2026-06-03':1,
+  '2026-08-17':1,'2026-09-24':1,'2026-09-25':1,'2026-09-28':1,'2026-10-05':1,'2026-10-09':1,'2026-12-25':1,
+  '2027-01-01':1,'2027-02-08':1,'2027-02-09':1,'2027-03-01':1,'2027-05-05':1,'2027-05-13':1,'2027-08-16':1,
+  '2027-09-14':1,'2027-09-15':1,'2027-09-16':1,'2027-10-04':1,'2027-10-11':1,'2027-12-27':1
+};
+function dayInfo(ymd){
+  const d=new Date(String(ymd)+'T00:00:00Z');const w=d.getUTCDay();
+  return {m:d.getUTCMonth()+1,d:d.getUTCDate(),w:w,off:w===0||w===6||!!KR_HOLIDAYS[ymd],hol:!!KR_HOLIDAYS[ymd]};
+}
+function attClass(iso){const k=kst(iso);if(!k)return 'none';const m=k.h*60+k.mi;return m<540?'early':(m>600?'late':'');}
+function loadAtt(){
+  if(ST.att.loading)return;
+  ST.att.loading=true;ST.att.err=null;
+  const days=ST.att.days;
+  rpc('ct_attendance',{p_days:days}).then(function(r){
+    ST.att.loading=false;
+    if(days!==ST.att.days)return loadAtt();
+    if(!r||typeof r!=='object')throw new Error('빈 응답');
+    ST.att.data=r;if(ST.tab==='attendance')render();
+  }).catch(function(e){
+    ST.att.loading=false;
+    console.error('[ct-monitor] 근태 조회 실패',e&&e.raw?e.raw:e);
+    if(/ADMIN_ONLY/.test(String(e&&e.message)))return renderDenied();
+    if(!ST.att.data)ST.att.err=e;
+    if(ST.tab==='attendance')render();
+  });
+}
+function setAttDays(n){if(ST.att.days===n)return;ST.att.days=n;ST.att.data=null;ST.att.err=null;closePop();loadAtt();render();}
+function attHtml(){
+  const A=ST.att,dd=A.data;
+  let h='<div class="att-bar"><span class="seg">'+[7,14,30].map(function(n){return '<button class="'+(A.days===n?'on':'')+'" onclick="setAttDays('+n+')">'+n+'일</button>';}).join('')+'</span>'+
+    '<button class="btn btn-ghost btn-sm" onclick="copyAttCsv()"'+(dd?'':' disabled')+'>CSV 복사</button><span class="att-copied" id="attCopied"></span>'+
+    '<span class="att-legend"><span><i style="background:#E6F3EC"></i>09:00 이전</span><span><i style="background:#fff"></i>09:00~10:00</span><span><i style="background:#FFEAD5"></i>10:00 이후</span><span><i style="background:#fff;border-style:dashed"></i>— 발송 없음</span></span></div>';
+  if(!dd){
+    if(A.err)return h+'<div class="state-card"><div class="h">근태 데이터 준비 중 — 백엔드가 아직 연결되지 않았어요</div><div class="p">잠시 뒤 다시 시도해 주세요.</div><div style="margin-top:14px"><button class="btn btn-ghost btn-sm" onclick="ST.att.err=null;loadAtt();render();">다시 시도</button></div></div>';
+    return h+'<div class="loading">불러오는 중…</div>';
+  }
+  const days=(dd.days||[]).slice().sort();
+  const all=(dd.agents||[]).slice().sort(function(a,b){return String(a.name||'').localeCompare(String(b.name||''),'ko');});
+  window._att={days:days,agents:all};
+  const people=[],admins=[];
+  all.forEach(function(a,i){(a.isAdmin===true?admins:people).push(i);});
+  const head='<thead><tr><th>상담사</th>'+days.map(function(y){const x=dayInfo(y);return '<th class="'+(x.off?'off':'')+'"'+(x.hol?' title="공휴일"':'')+'>'+x.m+'/'+x.d+'<br>('+DOW[x.w]+')</th>';}).join('')+'</tr></thead>';
+  const rows=function(idx){return idx.map(function(i){const a=all[i];
+    return '<tr><td class="nw">'+escH(a.name||'(이름 없음)')+'</td>'+days.map(function(y,j){
+      const c=a.byDay&&a.byDay[y],f=c&&c.firstMsgAt,off=dayInfo(y).off;
+      const cls=f?attClass(f):'none';
+      return '<td class="c '+cls+(off?' off':'')+'" data-a="'+i+'" data-d="'+j+'"'+(f?' title="컨택 '+n0(c.chatsContacted)+'명 · 메시지 '+n0(c.messages)+'개 · 마지막 '+fmtHM(c.lastMsgAt)+'"':'')+'>'+(f?fmtHM(f):'—')+'</td>';
+    }).join('')+'</tr>';}).join('');};
+  h+='<div class="card"><div class="card-h"><h3>첫 발송 시각</h3><span class="sub">최근 '+days.length+'일 · 상담사 '+people.length+'명 · 칸을 누르면 그날 이른 순 5건</span></div>';
+  if(people.length)h+='<div class="table-wrap" id="attWrap"><table class="att">'+head+'<tbody>'+rows(people)+'</tbody></table></div>';
+  else h+='<div class="empty">표시할 상담사가 없어요.</div>';
+  h+='<div class="foot-note">KST 기준, 상담사가 고객에게 보낸 메시지의 첫 시각입니다. 비공개 메모·봇 메시지는 제외, 채널톡 밖(카톡·전화) 활동은 안 보입니다. 주말·공휴일 열은 흐리게 표시합니다.</div></div>';
+  if(admins.length)h+='<div class="card"><details class="fold" style="border-top:0"><summary>관리자 계정 '+admins.length+'명 펼치기 <span class="hint">(상담사 집계에서 제외)</span></summary><div class="table-wrap"><table class="att">'+head.replace('<th>상담사</th>','<th>관리자</th>')+'<tbody>'+rows(admins)+'</tbody></table></div></details></div>';
+  return h;
+}
+function afterAtt(){
+  const w=document.getElementById('attWrap');if(w)w.scrollLeft=w.scrollWidth;
+  document.querySelectorAll('table.att td.c').forEach(function(td){
+    td.addEventListener('click',function(ev){ev.stopPropagation();openPop(td);});
+  });
+}
+function closePop(){const p=document.getElementById('attPop');if(p)p.remove();}
+function openPop(td){
+  closePop();
+  const D=window._att;if(!D)return;
+  const a=D.agents[+td.getAttribute('data-a')],y=D.days[+td.getAttribute('data-d')];
+  const c=a&&a.byDay&&a.byDay[y];
+  if(!c||!c.firstMsgAt)return;
+  const x=dayInfo(y);
+  const list=(c.firstChats||[]).slice().sort(function(p,q){return String(p.at||'').localeCompare(String(q.at||''));}).slice(0,5);
+  const pop=document.createElement('div');pop.className='pop';pop.id='attPop';
+  pop.innerHTML='<button class="x" onclick="closePop()" aria-label="닫기">×</button><div class="h">'+escH(a.name||'')+' · '+x.m+'/'+x.d+'('+DOW[x.w]+')</div>'+
+    '<div class="hint" style="margin-bottom:6px">첫 발송 '+fmtHM(c.firstMsgAt)+' · 마지막 '+fmtHM(c.lastMsgAt)+' · 컨택 '+fmtN(c.chatsContacted)+'명 · 메시지 '+fmtN(c.messages)+'개</div>'+
+    (list.length?list.map(function(it){return '<div class="it"><b>'+fmtHM(it.at)+'</b>'+openLink(it.url)+'</div>';}).join(''):'<div class="hint">채팅 목록이 없어요.</div>');
+  pop.addEventListener('click',function(ev){ev.stopPropagation();});
+  document.body.appendChild(pop);
+  const r=td.getBoundingClientRect(),pw=pop.offsetWidth;
+  pop.style.left=Math.max(8,Math.min(window.scrollX+r.left,window.scrollX+document.documentElement.clientWidth-pw-8))+'px';
+  pop.style.top=(window.scrollY+r.bottom+4)+'px';
+}
+document.addEventListener('click',closePop);
+document.addEventListener('keydown',function(e){if(e.key==='Escape')closePop();});
+function copyAttCsv(){
+  const D=window._att;if(!D)return;
+  const q=function(v){v=String(v==null?'':v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};
+  const lines=[['상담사'].concat(D.days).map(q).join(',')];
+  D.agents.filter(function(a){return a.isAdmin!==true;}).forEach(function(a){
+    lines.push([a.name||''].concat(D.days.map(function(y){const c=a.byDay&&a.byDay[y];return c&&c.firstMsgAt?fmtHM(c.firstMsgAt):'';})).map(q).join(','));
+  });
+  const txt=lines.join('\n');
+  const done=function(ok){const el=document.getElementById('attCopied');if(el){el.textContent=ok?'복사했어요 ('+(lines.length-1)+'명 × '+D.days.length+'일)':'복사하지 못했어요';el.style.color=ok?'':'var(--s-esc)';setTimeout(function(){if(el)el.textContent='';},3000);}};
+  const fallback=function(){try{const ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();const ok=document.execCommand('copy');ta.remove();done(ok);}catch(e){done(false);}};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(function(){done(true);},fallback);else fallback();
 }
 
 /* ===================== ② 상담사 주간 ===================== */
@@ -708,11 +857,12 @@ function bindBars(){
 window.addEventListener('scroll',function(){const t=document.getElementById('tip');if(t)t.style.display='none';},{passive:true});
 
 /* ===================== 목업 (?mock=…) — 전부 지어낸 데이터 ===================== */
-function mockRpc(fn){
+function mockRpc(fn,args){
   return new Promise(function(resolve,reject){setTimeout(function(){
     if(MOCK==='err'){const e=new Error('Could not find the function public.'+fn+' without parameters in the schema cache');e.code='PGRST202';return reject(e);}
     if(fn==='ct_can_monitor')return resolve(MOCK!=='deny');
     if(fn==='ct_board')return MOCK==='deny'?reject(new Error('ADMIN_ONLY')):resolve(mockBoard());
+    if(fn==='ct_attendance')return resolve(mockAtt((args&&args.p_days)||14));
     reject(new Error('unknown rpc'));
   },150);});
 }
@@ -725,7 +875,8 @@ function mockBoard(){
   const waiting=[
     {chatId:'m1',stage:'escalate',status:'waiting',owner:A[0],assignee:A[1],customerAt:ago(52),bizH:11.5,wallH:52,questionText:'지난번에 안내받은 서류를 다시 보내주실 수 있을까요? 메일함에서 찾을 수가 없어서요. 오늘 중으로 받을 수 있으면 좋겠어요.',reasons:['재문의 2회','계약 고객'],customerMasked:'김**'},
     {chatId:'m2',stage:'escalate',status:'waiting',owner:A[2],assignee:A[2],customerAt:ago(30),bizH:8.6,wallH:30,questionText:'상담 예약 시간을 바꾸고 싶은데 어디서 변경하나요?',reasons:['고객 마지막 발화'],customerMasked:'이**'},
-    {chatId:'m3',stage:'alert',status:'waiting',owner:A[1],assignee:A[1],customerAt:ago(7),bizH:5.2,wallH:7,questionText:'배송지 주소를 바꾸려고 하는데 이미 출고됐을까요?',reasons:['보류 후 미응답'],customerMasked:'박**'},
+    {chatId:'m12',stage:'morning',status:'waiting',overnight:true,owner:A[2],assignee:A[2],customerAt:ago(9),bizH:0,wallH:9,questionText:'밤에 주문했는데 주소를 잘못 적었어요. 수정 가능할까요?',reasons:[],customerMasked:'구**'},
+    {chatId:'m3',overnight:true,stage:'alert',status:'waiting',owner:A[1],assignee:A[1],customerAt:ago(7),bizH:5.2,wallH:7,questionText:'배송지 주소를 바꾸려고 하는데 이미 출고됐을까요?',reasons:['보류 후 미응답'],customerMasked:'박**'},
     {chatId:'m4',stage:'alert',status:'waiting',owner:A[0],assignee:A[0],customerAt:ago(5),bizH:4.3,wallH:5,questionText:'안내 문자에 있는 링크가 열리지 않아요. 다른 방법이 있을까요?',reasons:[],customerMasked:'최**'},
     {chatId:'m5',stage:'warn',status:'waiting',owner:A[2],assignee:A[0],customerAt:ago(3.4),bizH:3.4,wallH:3.4,questionText:'이벤트 참여했는데 당첨 발표는 언제 나오나요?',reasons:['고객 마지막 발화'],customerMasked:'정**'},
     {chatId:'m6',stage:'warn',status:'waiting',owner:A[1],assignee:A[1],customerAt:ago(2.3),bizH:2.3,wallH:2.3,questionText:'영수증 재발급 가능한가요?',reasons:[],customerMasked:'강**'},
@@ -735,7 +886,16 @@ function mockBoard(){
     {chatId:'m11',stage:'escalate',status:'waiting',owner:A[0],assignee:A[0],customerAt:ago(40),bizH:9.4,wallH:40,questionText:'지난주에 문의한 건 아직 답을 못 받았어요.',holdText:null,reasons:['재문의'],customerMasked:'장**',isPast:true},
     {chatId:'m8',stage:'none',status:'waiting',owner:null,assignee:A[2],customerAt:ago(.4),bizH:.4,wallH:.4,questionText:'포인트 유효기간이 궁금해요.',reasons:[],customerMasked:'한**'}
   ].map(function(r){r.chatUrl=url(r.chatId);return r;});
-  const intake=[{chatId:'i1',chatUrl:url('i1'),customerAt:ago(6),bizH:4.8,wallH:6,assignee:A[1],owner:null,customerMasked:'오**'}];
+  const intake=[
+    {chatId:'i1',chatUrl:url('i1'),stage:'escalate',customerAt:ago(6),bizH:4.8,wallH:6,assignee:A[1],owner:null,customerMasked:'오**'},
+    {chatId:'i2',chatUrl:url('i2'),stage:'alert',customerAt:ago(2.5),bizH:2.5,wallH:2.5,assignee:A[0],owner:A[0],customerMasked:'남**'},
+    {chatId:'i3',chatUrl:url('i3'),stage:'warn',customerAt:ago(30),bizH:1.3,wallH:30,assignee:A[2],owner:null,customerMasked:'허**',isPast:true},
+    {chatId:'i4',chatUrl:url('i4'),stage:'morning',overnight:true,customerAt:ago(8),bizH:0,wallH:8,assignee:null,owner:null,customerMasked:'송**'}
+  ];
+  const kakao=[
+    {chatId:'k1',chatUrl:url('k1'),owner:A[0],assignee:A[0],kakaoAt:ago(26),lastCustomerAt:ago(1.5),customerMasked:'안**'},
+    {chatId:'k2',chatUrl:url('k2'),owner:A[1],assignee:A[2],kakaoAt:ago(5),lastCustomerAt:ago(3),customerMasked:'류**'}
+  ];
   const resolvedToday=[
     {chatId:'r1',chatUrl:url('r1'),owner:A[0],responder:A[0],customerAt:ago(2.1),answeredAt:ago(1.9),bizH:.2,wallH:.2,questionText:'주문 취소했는데 환불은 며칠 걸려요?',kind:'question'},
     {chatId:'r2',chatUrl:url('r2'),owner:A[1],responder:A[2],customerAt:ago(20),answeredAt:ago(1.2),bizH:4.6,wallH:18.8,questionText:'사이즈 교환 신청했는데 접수됐는지 확인 부탁드려요.',kind:'question'},
@@ -762,9 +922,33 @@ function mockBoard(){
   return {
     generatedAt:iso(now),startAt:ago(24*60),
     lastRun:{mode:'incremental',startedAt:ago(.25),finishedAt:ago(.22),requests:184,scanned:1260,watched:8,error:null},
-    summary:{watching:11,waiting:{lt2:2,warn:3,alert:3,escalate:3,promised:2},intake:1,intakeNoGreet:1,answeredToday:4,neglectedTotal:5,neglected30:2,agentsActiveToday:3},
-    waiting:waiting,intake:intake,resolvedToday:resolvedToday,neglected:neglected,agents:agents,weekly:weekly
+    summary:{watching:12,waiting:{lt2:2,morning:1,warn:3,alert:3,escalate:3,promised:2},intakeStages:{morning:1,warn:1,alert:1,escalate:1},kakao:2,intake:4,intakeNoGreet:1,answeredToday:4,neglectedTotal:5,neglected30:2,agentsActiveToday:3},
+    waiting:waiting,intake:intake,kakao:kakao,resolvedToday:resolvedToday,neglected:neglected,agents:agents,weekly:weekly
   };
+}
+
+function mockAtt(n){
+  const now=Date.now(),days=[];
+  for(let i=n-1;i>=0;i--){days.push(new Date(now+9*3600*1000-i*86400000).toISOString().slice(0,10));}
+  const mk=function(y,hh,mm){return y+'T'+p2(hh)+':'+p2(mm)+':00+09:00';};
+  const people=[['김하늘',8,50,false],['박서준',9,55,false],['이도윤',9,20,false],['최가온',9,40,false],['운영팀장(가짜)',11,0,true],['공용DB(가짜)',13,0,true]];
+  const agents=people.map(function(p,ai){
+    const byDay={};
+    days.forEach(function(y,di){
+      const off=dayInfo(y).off;
+      const seed=(ai*7+di*13)%11;
+      if(off&&seed>1)return;
+      if(!off&&ai===3&&di%5===2)return;
+      if(p[3]&&seed%3===0)return;
+      let m=p[1]*60+p[2]+(seed-5)*6;
+      if(ai===1&&di%4===1)m+=45;
+      const hh=Math.floor(m/60),mm=m%60;
+      const first=[0,6,13,21,34].map(function(dm,k){const t=m+dm;return {chatId:'a'+ai+'-'+di+'-'+k,at:mk(y,Math.floor(t/60),t%60),url:'https://example.com/mock-chat/a'+ai+'-'+di+'-'+k};});
+      byDay[y]={firstMsgAt:mk(y,hh,mm),lastMsgAt:mk(y,17,40+seed%15),chatsContacted:10+seed*2,messages:50+seed*9,firstChats:first};
+    });
+    return {name:p[0],managerId:'m-'+ai,isAdmin:p[3],byDay:byDay};
+  });
+  return {days:days,agents:agents};
 }
 
 /* ===================== 부팅 ===================== */
