@@ -130,6 +130,12 @@ details.fold summary:hover{color:var(--ink)}
 .pill.none{background:#F0F2F5;color:var(--sub)}
 .pill.ok{background:var(--ok-bg);color:var(--ok)}
 .pill.n{background:#F0F2F5;color:var(--sub);font-weight:500}
+.pill.prom{background:#fff;border:1px dashed currentColor;margin-top:3px;display:inline-flex;align-items:center;gap:3px}
+.pill.prom svg{flex:none}
+.pill.prom.warn{color:var(--s-warn)} .pill.prom.alert{color:var(--s-alert)} .pill.prom.esc{color:var(--s-esc)} .pill.prom.none{color:var(--sub)}
+.pill.past{background:#EEF0F3;color:var(--faint);border:1px solid var(--line);font-weight:500;margin-top:3px}
+tr.past td{opacity:.55}
+td .hold{color:var(--sub)}
 .pill.hand{background:#EAF0F7;color:var(--navy-l);border:1px solid #C9D6E6}
 .reasons .pill{margin:0 4px 3px 0}
 
@@ -287,6 +293,9 @@ function fmtBiz(h){if(h==null||isNaN(h))return '—';h=Number(h);if(h<1)return M
 function fmtWall(h){if(h==null||isNaN(h))return '—';h=Number(h);if(h<1)return Math.round(h*60)+'분';if(h<24)return h.toFixed(1)+'시간';return (h/24).toFixed(1)+'일';}
 function cut(s,n){s=String(s||'').replace(/\s+/g,' ').trim();return s.length>n?s.slice(0,n)+'…':s;}
 const STAGE={escalate:['에스컬레이션','esc'],alert:['알림','alert'],warn:['주의','warn'],none:['2h 미만','none']};
+const PAST_PILL='<span class="pill past" title="모니터링 시작(12/9 12:00) 이전 건">12/9 이전</span>';
+const CLOCK='<svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 3.2V6l2 1.3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+function promPill(stage){const x=STAGE[stage]||STAGE.none;return '<span class="pill prom '+x[1]+'" title="상담사가 확인 후 답하겠다고 한 뒤 답이 없는 건 · 약속 시각부터 잼">'+CLOCK+'약속 후 미이행</span>';}
 function stagePill(s){const x=STAGE[s]||STAGE.none;return '<span class="pill '+x[1]+'">'+x[0]+'</span>';}
 function openLink(u){u=safeUrl(u);return u?'<a href="'+escH(u)+'" target="_blank" rel="noopener noreferrer">열기</a>':'<span class="hint">—</span>';}
 /* 책임/배정 — 다르면 둘 다 */
@@ -481,13 +490,14 @@ function headHtml(title){
   parts.push('마지막 수집 <b>'+escH(fin?fmtDT(fin):'기록 없음')+'</b>'+(lr.mode?' · '+escH(lr.mode):''));
   if(lr.requests!=null)parts.push('요청 <b>'+fmtN(lr.requests)+'</b>');
   if(lr.scanned!=null)parts.push('스캔 <b>'+fmtN(lr.scanned)+'</b>');
-  if(lr.watched!=null)parts.push('감시 <b>'+fmtN(lr.watched)+'</b>');
+  if(lr.watched!=null)parts.push('모니터링 <b>'+fmtN(lr.watched)+'</b>');
   let line2='화면 기준 '+escH(fmtDT(d.generatedAt))+(d.startAt?' · 집계 시작 '+escH(fmtD(d.startAt)):'')+' · 영업시간 평일 10:00~18:00 (KST) · 대기 시간은 마지막 수집 시각 기준';
   let warn='';
   if(lr.error)warn+='<div class="err">수집 오류: '+escH(cut(lr.error,160))+'</div>';
   const age=fin?(Date.parse(d.generatedAt||new Date().toISOString())-Date.parse(fin))/60000:null;
   if(age!=null&&age>120)warn+='<div class="stale">수집이 '+(age>=1440?Math.floor(age/1440)+'일':Math.floor(age/60)+'시간')+'째 갱신되지 않았어요. 아래 숫자가 오래됐을 수 있어요.</div>';
-  return '<div class="page-h"><h2>'+escH(title)+'</h2><div class="meta">'+parts.join(' · ')+'<br>'+line2+warn+'</div></div>';
+  const promNote=(title==='대기 보드')?'<br>약속 후 미이행 = 상담사가 &#39;잠시만요·확인해서 보내드릴게요&#39;라고 한 뒤 답이 없는 건. 약속 시각부터 잽니다.':'';
+  return '<div class="page-h"><h2>'+escH(title)+'</h2><div class="meta">'+parts.join(' · ')+'<br>'+line2+promNote+warn+'</div></div>';
 }
 
 /* ===================== ① 대기 보드 ===================== */
@@ -502,7 +512,7 @@ function boardHtml(d){
     kpi('ok','오늘 해결',s.answeredToday,'건','답변·전환(개인톡·통화) 포함')+
     kpi('esc','방치 30일',s.neglected30!=null?s.neglected30:s.neglectedTotal,'건')+
   '</div>';
-  h+='<div class="sub-line"><span>감시 중 <b>'+fmtN(s.watching)+'</b></span><span>2h 미만 <b>'+fmtN(w.lt2)+'</b></span><span>접수 대기 <b>'+fmtN(s.intake)+'</b>'+(s.intakeNoGreet!=null?' (인사 없음 <b>'+fmtN(s.intakeNoGreet)+'</b>)':'')+'</span><span>방치 누적 <b>'+fmtN(s.neglectedTotal)+'</b></span>'+(s.agentsActiveToday!=null?'<span>오늘 활동 상담사 <b>'+fmtN(s.agentsActiveToday)+'</b>명</span>':'')+'</div>';
+  h+='<div class="sub-line"><span>모니터링 중 <b>'+fmtN(s.watching)+'</b></span>'+(w.promised!=null?'<span>약속 후 미이행 <b>'+fmtN(w.promised)+'</b>건</span>':'')+'<span>2h 미만 <b>'+fmtN(w.lt2)+'</b></span><span>접수 대기 <b>'+fmtN(s.intake)+'</b>'+(s.intakeNoGreet!=null?' (인사 없음 <b>'+fmtN(s.intakeNoGreet)+'</b>)':'')+'</span><span>방치 누적 <b>'+fmtN(s.neglectedTotal)+'</b></span>'+(s.agentsActiveToday!=null?'<span>오늘 활동 상담사 <b>'+fmtN(s.agentsActiveToday)+'</b>명</span>':'')+'</div>';
 
   /* 대기 표 — 에스컬레이션 상단 고정, 나머지는 영업 대기 긴 순 */
   const all=(d.waiting||[]).slice().sort(function(a,b){
@@ -514,13 +524,15 @@ function boardHtml(d){
   const low=all.filter(function(r){return !r.stage||r.stage==='none';});
   const thead='<thead><tr><th>단계</th><th class="num">대기 (영업 / 실제)</th><th>고객</th><th>질문</th><th>책임 / 배정</th><th>사유</th><th></th></tr></thead>';
   const row=function(r){
-    const q=String(r.questionText||'');
-    return '<tr'+(r.stage==='escalate'?' class="esc"':'')+'>'+
-      '<td class="nw">'+stagePill(r.stage)+(r.status?'<span class="s">'+escH(r.status)+'</span>':'')+'</td>'+
+    const prom=r.status==='promised';
+    const q=String((prom?r.holdText:r.questionText)||'');
+    const cls=[];if(r.stage==='escalate')cls.push('esc');if(r.isPast)cls.push('past');
+    return '<tr'+(cls.length?' class="'+cls.join(' ')+'"':'')+'>'+
+      '<td class="nw">'+stagePill(r.stage)+(prom?'<br>'+promPill(r.stage):'')+(r.isPast?'<br>'+PAST_PILL:'')+'</td>'+
       '<td class="num wait"><b>'+fmtBiz(r.bizH)+'</b><span class="s">실제 '+fmtWall(r.wallH)+'</span></td>'+
       '<td class="nw">'+escH(r.customerMasked||'—')+'<span class="s">'+escH(fmtWhen(r.customerAt,d.generatedAt))+'</span></td>'+
-      '<td class="q" title="'+escH(q)+'">'+escH(cut(q,60)||'—')+'</td>'+
-      '<td class="nw">'+whoCell(r.owner,r.assignee)+'</td>'+
+      '<td class="q" title="'+escH(prom?'상담사: '+q:q)+'">'+(prom?'<span class="hold">상담사: '+escH(cut(q,60)||'—')+'</span>':escH(cut(q,60)||'—'))+'</td>'+
+      '<td class="nw">'+whoCell(r.owner,r.assignee)+(prom?'<span class="s">약속한 상담사</span>':'')+'</td>'+
       '<td class="reasons">'+((r.reasons||[]).map(function(x){return '<span class="pill n">'+escH(x)+'</span>';}).join('')||'<span class="hint">—</span>')+'</td>'+
       '<td class="nw">'+openLink(r.chatUrl)+'</td></tr>';
   };
@@ -534,8 +546,8 @@ function boardHtml(d){
   const intake=(d.intake||[]).slice().sort(function(a,b){return n0(b.bizH)-n0(a.bizH);});
   h+='<div class="card"><div class="card-h"><h3>접수 대기 (인사 없음)</h3><span class="sub">접수 폼 뒤 상담사 인사가 없는 채팅 · 영업 4h+ · '+intake.length+'건</span></div>';
   if(intake.length)h+='<div class="table-wrap"><table><thead><tr><th class="num">대기 (영업 / 실제)</th><th>고객</th><th>접수 시각</th><th>책임 / 배정</th><th></th></tr></thead><tbody>'+
-    intake.map(function(r){return '<tr>'+
-      '<td class="num wait"><b>'+fmtBiz(r.bizH)+'</b><span class="s">실제 '+fmtWall(r.wallH)+'</span></td>'+
+    intake.map(function(r){return '<tr'+(r.isPast?' class="past"':'')+'>'+
+      '<td class="num wait"><b>'+fmtBiz(r.bizH)+'</b><span class="s">실제 '+fmtWall(r.wallH)+'</span>'+(r.isPast?PAST_PILL:'')+'</td>'+
       '<td class="nw">'+escH(r.customerMasked||'—')+'</td>'+
       '<td class="nw">'+escH(fmtWhen(r.customerAt,d.generatedAt))+'</td>'+
       '<td class="nw">'+whoCell(r.owner,r.assignee)+'</td>'+
@@ -711,14 +723,17 @@ function mockBoard(){
   const A=['김하늘','박서준','이도윤'];
   const url=function(i){return 'https://example.com/mock-chat/'+i;};
   const waiting=[
-    {chatId:'m1',stage:'escalate',status:'opened',owner:A[0],assignee:A[1],customerAt:ago(52),bizH:11.5,wallH:52,questionText:'지난번에 안내받은 서류를 다시 보내주실 수 있을까요? 메일함에서 찾을 수가 없어서요. 오늘 중으로 받을 수 있으면 좋겠어요.',reasons:['재문의 2회','계약 고객'],customerMasked:'김**'},
-    {chatId:'m2',stage:'escalate',status:'opened',owner:A[2],assignee:A[2],customerAt:ago(30),bizH:8.6,wallH:30,questionText:'상담 예약 시간을 바꾸고 싶은데 어디서 변경하나요?',reasons:['고객 마지막 발화'],customerMasked:'이**'},
-    {chatId:'m3',stage:'alert',status:'snoozed',owner:A[1],assignee:A[1],customerAt:ago(7),bizH:5.2,wallH:7,questionText:'배송지 주소를 바꾸려고 하는데 이미 출고됐을까요?',reasons:['보류 후 미응답'],customerMasked:'박**'},
-    {chatId:'m4',stage:'alert',status:'opened',owner:A[0],assignee:A[0],customerAt:ago(5),bizH:4.3,wallH:5,questionText:'안내 문자에 있는 링크가 열리지 않아요. 다른 방법이 있을까요?',reasons:[],customerMasked:'최**'},
-    {chatId:'m5',stage:'warn',status:'opened',owner:A[2],assignee:A[0],customerAt:ago(3.4),bizH:3.4,wallH:3.4,questionText:'이벤트 참여했는데 당첨 발표는 언제 나오나요?',reasons:['고객 마지막 발화'],customerMasked:'정**'},
-    {chatId:'m6',stage:'warn',status:'opened',owner:A[1],assignee:A[1],customerAt:ago(2.3),bizH:2.3,wallH:2.3,questionText:'영수증 재발급 가능한가요?',reasons:[],customerMasked:'강**'},
-    {chatId:'m7',stage:'none',status:'opened',owner:A[0],assignee:A[0],customerAt:ago(1.2),bizH:1.2,wallH:1.2,questionText:'회원 탈퇴는 어떻게 하나요?',reasons:[],customerMasked:'윤**'},
-    {chatId:'m8',stage:'none',status:'opened',owner:null,assignee:A[2],customerAt:ago(.4),bizH:.4,wallH:.4,questionText:'포인트 유효기간이 궁금해요.',reasons:[],customerMasked:'한**'}
+    {chatId:'m1',stage:'escalate',status:'waiting',owner:A[0],assignee:A[1],customerAt:ago(52),bizH:11.5,wallH:52,questionText:'지난번에 안내받은 서류를 다시 보내주실 수 있을까요? 메일함에서 찾을 수가 없어서요. 오늘 중으로 받을 수 있으면 좋겠어요.',reasons:['재문의 2회','계약 고객'],customerMasked:'김**'},
+    {chatId:'m2',stage:'escalate',status:'waiting',owner:A[2],assignee:A[2],customerAt:ago(30),bizH:8.6,wallH:30,questionText:'상담 예약 시간을 바꾸고 싶은데 어디서 변경하나요?',reasons:['고객 마지막 발화'],customerMasked:'이**'},
+    {chatId:'m3',stage:'alert',status:'waiting',owner:A[1],assignee:A[1],customerAt:ago(7),bizH:5.2,wallH:7,questionText:'배송지 주소를 바꾸려고 하는데 이미 출고됐을까요?',reasons:['보류 후 미응답'],customerMasked:'박**'},
+    {chatId:'m4',stage:'alert',status:'waiting',owner:A[0],assignee:A[0],customerAt:ago(5),bizH:4.3,wallH:5,questionText:'안내 문자에 있는 링크가 열리지 않아요. 다른 방법이 있을까요?',reasons:[],customerMasked:'최**'},
+    {chatId:'m5',stage:'warn',status:'waiting',owner:A[2],assignee:A[0],customerAt:ago(3.4),bizH:3.4,wallH:3.4,questionText:'이벤트 참여했는데 당첨 발표는 언제 나오나요?',reasons:['고객 마지막 발화'],customerMasked:'정**'},
+    {chatId:'m6',stage:'warn',status:'waiting',owner:A[1],assignee:A[1],customerAt:ago(2.3),bizH:2.3,wallH:2.3,questionText:'영수증 재발급 가능한가요?',reasons:[],customerMasked:'강**'},
+    {chatId:'m7',stage:'none',status:'waiting',owner:A[0],assignee:A[0],customerAt:ago(1.2),bizH:1.2,wallH:1.2,questionText:'회원 탈퇴는 어떻게 하나요?',reasons:[],customerMasked:'윤**'},
+    {chatId:'m9',stage:'alert',status:'promised',owner:A[1],assignee:A[1],customerAt:ago(6),bizH:4.6,wallH:6,questionText:'환불 계좌를 바꾸고 싶어요.',holdText:'잠시만요, 담당 부서에 확인해서 다시 안내드릴게요!',reasons:[],customerMasked:'서**',isPast:false},
+    {chatId:'m10',stage:'warn',status:'promised',owner:A[2],assignee:A[0],customerAt:ago(30),bizH:2.6,wallH:30,questionText:'교환 접수가 됐는지 궁금해요.',holdText:'확인해서 보내드릴게요~',reasons:[],customerMasked:'문**',isPast:true},
+    {chatId:'m11',stage:'escalate',status:'waiting',owner:A[0],assignee:A[0],customerAt:ago(40),bizH:9.4,wallH:40,questionText:'지난주에 문의한 건 아직 답을 못 받았어요.',holdText:null,reasons:['재문의'],customerMasked:'장**',isPast:true},
+    {chatId:'m8',stage:'none',status:'waiting',owner:null,assignee:A[2],customerAt:ago(.4),bizH:.4,wallH:.4,questionText:'포인트 유효기간이 궁금해요.',reasons:[],customerMasked:'한**'}
   ].map(function(r){r.chatUrl=url(r.chatId);return r;});
   const intake=[{chatId:'i1',chatUrl:url('i1'),customerAt:ago(6),bizH:4.8,wallH:6,assignee:A[1],owner:null,customerMasked:'오**'}];
   const resolvedToday=[
@@ -747,7 +762,7 @@ function mockBoard(){
   return {
     generatedAt:iso(now),startAt:ago(24*60),
     lastRun:{mode:'incremental',startedAt:ago(.25),finishedAt:ago(.22),requests:184,scanned:1260,watched:8,error:null},
-    summary:{watching:8,waiting:{lt2:2,warn:2,alert:2,escalate:2},intake:1,intakeNoGreet:1,answeredToday:4,neglectedTotal:5,neglected30:2,agentsActiveToday:3},
+    summary:{watching:11,waiting:{lt2:2,warn:3,alert:3,escalate:3,promised:2},intake:1,intakeNoGreet:1,answeredToday:4,neglectedTotal:5,neglected30:2,agentsActiveToday:3},
     waiting:waiting,intake:intake,resolvedToday:resolvedToday,neglected:neglected,agents:agents,weekly:weekly
   };
 }
