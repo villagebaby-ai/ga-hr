@@ -165,6 +165,33 @@ table.att .off{opacity:.45}
 .pop .it{display:flex;gap:10px;align-items:center;padding:3px 0;border-top:1px solid #F0F2F5}
 .pop .it b{font-variant-numeric:tabular-nums;min-width:40px}
 .pop .x{position:absolute;top:4px;right:8px;background:none;border:0;color:var(--sub);font-size:16px;cursor:pointer}
+/* 응답 속도 탭 */
+.speed-top{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-bottom:14px}
+.speed-top h2{font-size:19px}
+.speed-top .rng{font-size:12.5px;color:var(--sub)}
+.speed-top .sp{flex:1}
+.vz{background:#fff;border:1px solid var(--line);border-radius:var(--r-lg);margin-bottom:14px;padding:14px 16px 12px}
+.vz-h{display:flex;align-items:flex-start;gap:10px;margin-bottom:8px}
+.vz-h h3{font-size:15px}
+.vz-h p{font-size:12px;color:var(--sub);margin-top:1px}
+.vz-h .sp{flex:1}
+.vz-h .btn{white-space:nowrap;flex:none}
+.vz-chart svg{display:block;width:100%;height:auto}
+.vz-chart .state{padding:24px 8px;text-align:center;color:var(--faint);font-size:13px}
+.share-only{display:none}
+.share-title{margin:4px 0 16px}
+.share-title h1{font-size:26px;letter-spacing:-.03em;color:var(--navy)}
+.share-title p{font-size:14px;color:var(--sub);margin-top:2px}
+body.share .topbar,body.share .navbar,body.share .mock-bar{display:none}
+body.share .no-share{display:none!important}
+body.share .share-only{display:block}
+body.share .wrap{max-width:1120px;padding-top:24px}
+body.share .vz{padding:18px 20px 16px}
+body.share .vz-h h3{font-size:19px}
+body.share .vz-h p{font-size:13.5px}
+body.share .foot-note{font-size:13px}
+.share-exit{display:none;margin-top:8px}
+body.share .share-exit{display:inline-block}
 .pill.hand{background:#EAF0F7;color:var(--navy-l);border:1px solid #C9D6E6}
 .reasons .pill{margin:0 4px 3px 0}
 
@@ -286,8 +313,9 @@ const MOCK=IS_LOCAL?(new URLSearchParams(location.search).get('mock')||'').toLow
 const sb=(!MOCK&&window.supabase)?supabase.createClient(SUPA_URL,SUPA_KEY):null;
 
 const REFRESH_MS=5*60*1000;
-const TABS=[['board','대기 보드'],['agents','상담사 주간'],['weekly','주간 추이'],['attendance','근태']];
-const ST={att:{days:14,data:null,loading:false,err:null},tab:'board',data:null,email:'',timer:null,loading:false,foldOpen:false,loadedAt:0};
+const TABS=[['board','대기 보드'],['agents','상담사 주간'],['weekly','주간 추이'],['attendance','근태'],['speed','응답 속도']];
+const SHARE0=new URLSearchParams(location.search).get('share')==='1';
+const ST={speed:{att:null,loading:false,err:null},share:false,att:{days:14,data:null,loading:false,err:null},tab:'board',data:null,email:'',timer:null,loading:false,foldOpen:false,loadedAt:0};
 
 function rpc(fn,args){
   if(MOCK)return mockRpc(fn,args);
@@ -458,6 +486,7 @@ function enter(){
     showLayout();
     const h=(location.hash||'').replace('#','');
     if(TABS.some(function(t){return t[0]===h;}))ST.tab=h;
+    if(SHARE0){ST.tab='speed';ST.share=true;document.body.classList.add('share');}
     buildNav();
     document.getElementById('content').innerHTML='<div class="loading">불러오는 중…</div>';
     return loadBoard(true).then(startTimer);
@@ -475,6 +504,7 @@ function loadBoard(manual){
     ST.data=d;ST.loadedAt=Date.now();
     buildNav();render();
     if(ST.tab==='attendance'&&ST.att.data)loadAtt();
+    if(ST.tab==='speed')loadSpeedAtt();
   }).catch(function(e){
     ST.loading=false;setRefreshBusy(false);
     if(/ADMIN_ONLY/.test(String(e&&e.message)))return renderDenied();
@@ -495,7 +525,7 @@ function setRefreshBusy(b){const el=document.getElementById('refreshBtn');if(el)
 function buildNav(){
   const d=ST.data,esc=d&&d.summary&&d.summary.waiting?n0(d.summary.waiting.escalate):0;
   document.getElementById('navBar').innerHTML=TABS.map(function(t){
-    const badge=(t[0]==='board'&&esc>0)?'<span class="cnt" title="에스컬레이션">'+esc+'</span>':'';
+    const badge=(t[0]==='board'&&esc>0&&ST.tab!=='speed')?'<span class="cnt" title="에스컬레이션">'+esc+'</span>':'';
     return '<button class="nav-t'+(ST.tab===t[0]?' on':'')+'" onclick="go(\''+t[0]+'\')">'+t[1]+badge+'</button>';
   }).join('')+'<div class="nav-r"><span class="auto">5분마다 자동 갱신</span><button class="btn btn-ghost btn-sm" id="refreshBtn" onclick="'+(ST.data?'loadBoard(true)':'retry()')+'"'+(ST.loading?' disabled':'')+'>'+(ST.loading?'불러오는 중…':'↻ 새로고침')+'</button></div>';
 }
@@ -510,6 +540,7 @@ function render(){
   const fold=document.getElementById('foldLt2');if(fold)ST.foldOpen=fold.open;
   if(ST.tab==='agents')el.innerHTML=headHtml('상담사 주간')+agentsHtml(ST.data);
   else if(ST.tab==='weekly'){el.innerHTML=headHtml('주간 추이')+weeklyHtml(ST.data);bindBars();}
+  else if(ST.tab==='speed'){el.innerHTML=speedHtml(ST.data);drawSpeed();if(!ST.speed.att&&!ST.speed.loading&&!ST.speed.err)loadSpeedAtt();}
   else if(ST.tab==='attendance'){el.innerHTML=headHtml('근태')+attHtml();afterAtt();if(!ST.att.data&&!ST.att.loading&&!ST.att.err)loadAtt();}
   else el.innerHTML=headHtml('대기 보드')+boardHtml(ST.data);
 }
@@ -667,10 +698,30 @@ function loadAtt(){
     if(ST.tab==='attendance')render();
   });
 }
+/* 근태 정렬 — localStorage 에 기억 (사생활 보호 모드면 조용히 기본값) */
+const ATT_SORTS=[['name','이름순'],['late','늦은 순'],['early','빠른 순'],['tardy','지각 많은 순']];
+function attSortGet(){try{const v=localStorage.getItem('ct_att_sort');return ATT_SORTS.some(function(x){return x[0]===v;})?v:'name';}catch(e){return 'name';}}
+function setAttSort(v){try{localStorage.setItem('ct_att_sort',v);}catch(e){}closePop();render();}
+/* 상담사별 정렬 기준값: 발송 있는 날 첫 발송 중앙값, 평일(공휴일 제외) 지각·미발송 일수.
+   오늘이 평일인데 아직 발송이 없으면 하루가 끝나지 않았으므로 지각 분모·분자에서 뺀다 */
+function attStats(a,days,today){
+  const ms=[];let tardy=0,wd=0;
+  days.forEach(function(y){
+    const c=a.byDay&&a.byDay[y],m=c?kmin(c.firstMsgAt):null;
+    if(m!=null)ms.push(m);
+    if(dayInfo(y).off)return;
+    if(m==null&&y===today)return;
+    wd++;if(m==null||m>600)tardy++;
+  });
+  ms.sort(function(x,y){return x-y;});
+  const k=Math.floor(ms.length/2),med=ms.length?(ms.length%2?ms[k]:(ms[k-1]+ms[k])/2):null;
+  return {med:med,tardy:tardy,wd:wd};
+}
 function setAttDays(n){if(ST.att.days===n)return;ST.att.days=n;ST.att.data=null;ST.att.err=null;closePop();loadAtt();render();}
 function attHtml(){
   const A=ST.att,dd=A.data;
   let h='<div class="att-bar"><span class="seg">'+[7,14,30].map(function(n){return '<button class="'+(A.days===n?'on':'')+'" onclick="setAttDays('+n+')">'+n+'일</button>';}).join('')+'</span>'+
+    '<select class="input" style="width:auto;padding:5px 28px 5px 10px;font-size:12.5px" onchange="setAttSort(this.value)" aria-label="정렬">'+ATT_SORTS.map(function(x){return '<option value="'+x[0]+'"'+(attSortGet()===x[0]?' selected':'')+'>'+x[1]+(x[0]==='name'?' (기본)':'')+'</option>';}).join('')+'</select>'+
     '<button class="btn btn-ghost btn-sm" onclick="copyAttCsv()"'+(dd?'':' disabled')+'>CSV 복사</button><span class="att-copied" id="attCopied"></span>'+
     '<span class="att-legend"><span><i style="background:#E6F3EC"></i>09:00 이전</span><span><i style="background:#fff"></i>09:00~10:00</span><span><i style="background:#FFEAD5"></i>10:00 이후</span><span><i style="background:#fff;border-style:dashed"></i>— 발송 없음</span></span></div>';
   if(!dd){
@@ -682,9 +733,22 @@ function attHtml(){
   window._att={days:days,agents:all};
   const people=[],admins=[];
   all.forEach(function(a,i){(a.isAdmin===true?admins:people).push(i);});
+  /* 정렬 — 상담사 블록만. 관리자 블록은 이름순 그대로 */
+  const sortKey=attSortGet(),g=kst((ST.data&&ST.data.generatedAt)||new Date().toISOString()),todayY=g?g.y+'-'+p2(g.m)+'-'+p2(g.d):'';
+  const stat={};people.forEach(function(i){stat[i]=attStats(all[i],days,todayY);});
+  const byName=function(x,y){return String(all[x].name||'').localeCompare(String(all[y].name||''),'ko');};
+  const byMed=function(dir){return function(x,y){const a=stat[x].med,b=stat[y].med;
+    if(a==null||b==null)return (a==null)-(b==null)||byName(x,y);return dir*(a-b)||byName(x,y);};};
+  if(sortKey==='late')people.sort(byMed(-1));
+  else if(sortKey==='early')people.sort(byMed(1));
+  else if(sortKey==='tardy')people.sort(function(x,y){return stat[y].tardy-stat[x].tardy||byMed(-1)(x,y);});
+  const subOf=function(i){const st=stat[i];if(!st)return '';
+    if(sortKey==='late'||sortKey==='early')return '중앙값 '+(st.med==null?'—':hhmm(st.med));
+    if(sortKey==='tardy')return '지각 '+st.tardy+'/'+st.wd+'일';return '';};
   const head='<thead><tr><th>상담사</th>'+days.map(function(y){const x=dayInfo(y);return '<th class="'+(x.off?'off':'')+'"'+(x.hol?' title="공휴일"':'')+'>'+x.m+'/'+x.d+'<br>('+DOW[x.w]+')</th>';}).join('')+'</tr></thead>';
   const rows=function(idx){return idx.map(function(i){const a=all[i];
-    return '<tr><td class="nw">'+escH(a.name||'(이름 없음)')+'</td>'+days.map(function(y,j){
+    const sub=subOf(i);
+    return '<tr><td class="nw">'+escH(a.name||'(이름 없음)')+(sub?'<span class="s">'+escH(sub)+'</span>':'')+'</td>'+days.map(function(y,j){
       const c=a.byDay&&a.byDay[y],f=c&&c.firstMsgAt,off=dayInfo(y).off;
       const cls=f?attClass(f):'none';
       return '<td class="c '+cls+(off?' off':'')+'" data-a="'+i+'" data-d="'+j+'"'+(f?' title="컨택 '+n0(c.chatsContacted)+'명 · 메시지 '+n0(c.messages)+'개 · 마지막 '+fmtHM(c.lastMsgAt)+'"':'')+'>'+(f?fmtHM(f):'—')+'</td>';
@@ -856,6 +920,236 @@ function bindBars(){
 }
 window.addEventListener('scroll',function(){const t=document.getElementById('tip');if(t)t.style.display='none';},{passive:true});
 
+/* ===================== ⑤ 응답 속도 =====================
+   팀 공유용 그래프. 절대 규칙: 이 탭엔 건수(답변·컨택·대기·알림·방치 수)를 숫자로 표시하지 않는다.
+   시각·시간 지표만. 관리자(isAdmin) 제외. 차트는 인라인 SVG, PNG 저장은 SVG→canvas.
+   (웹폰트는 SVG 이미지 안에서 로드되지 않으므로 PNG 는 시스템 한글 폰트로 폴백된다) */
+const VZ={early:'#1E7B4D',ontime:'#2F6DB5',late:'#D97706',bar:'#2F6DB5',p90:'#16293F',ink:'#1A1D21',sub:'#6B7785',faint:'#9AA0A6',grid:'#EEF0F3',axis:'#C2C7CE',ref:'#6B7785'};
+const VZ_FONT="'Noto Sans KR','Malgun Gothic','Apple SD Gothic Neo',system-ui,sans-serif";
+function tw(str,fs){let w=0;String(str).split('').forEach(function(c){w+=/[ㄱ-힝]/.test(c)?fs*0.95:(c===' '?fs*0.3:fs*0.58);});return w;}
+function kmin(iso){const k=kst(iso);return k?k.h*60+k.mi:null;}
+function hhmm(m){m=Math.round(m);return p2(Math.floor(m/60))+':'+p2(m%60);}
+function stClass(m){return m==null?'none':(m<540?'early':(m>600?'late':'ontime'));}
+function svgOpen(w,h,label){return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" font-family="'+VZ_FONT.replace(/'/g,'&#39;')+'" role="img" aria-label="'+escH(label||'')+'">';}
+function svgText(x,y,t,o){o=o||{};return '<text x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" font-size="'+(o.fs||12)+'"'+(o.anchor?' text-anchor="'+o.anchor+'"':'')+' fill="'+(o.fill||VZ.ink)+'"'+(o.bold?' font-weight="700"':'')+(o.tab?' style="font-variant-numeric:tabular-nums"':'')+'>'+escH(t)+'</text>';}
+/* 오른쪽 끝만 4px 둥근 가로 막대 (기준선 쪽은 각짐) */
+function hbar(x,y,w,h,fill){if(w<=0.5)return '';const r=Math.min(4,w,h/2);
+  return '<path d="M'+x.toFixed(1)+','+y.toFixed(1)+'H'+(x+w-r).toFixed(1)+'A'+r+','+r+' 0 0 1 '+(x+w).toFixed(1)+','+(y+r).toFixed(1)+'V'+(y+h-r).toFixed(1)+'A'+r+','+r+' 0 0 1 '+(x+w-r).toFixed(1)+','+(y+h).toFixed(1)+'H'+x.toFixed(1)+'Z" fill="'+fill+'"/>';}
+/* 범례 — maxW 를 넘으면 다음 줄로. 늘어난 높이는 legendRow.extra */
+function legendRow(items,y,fs,maxW){let x=0,out='',lines=1;items.forEach(function(it){
+  const iw=16+tw(it.t,fs-1);
+  if(maxW&&x>0&&x+iw>maxW){x=0;y+=fs+6;lines++;}
+  if(it.kind==='box')out+='<rect x="'+x+'" y="'+(y-fs*0.75)+'" width="10" height="10" rx="2" fill="'+it.c+'"/>';
+  else if(it.kind==='dia')out+='<path d="M'+(x+5)+','+(y-fs*0.75-1)+'l5,6 -5,6 -5,-6z" fill="'+it.c+'"/>';
+  else if(it.kind==='dash')out+='<line x1="'+x+'" x2="'+(x+12)+'" y1="'+(y-fs*0.35)+'" y2="'+(y-fs*0.35)+'" stroke="'+it.c+'" stroke-dasharray="3 2"/>';
+  out+=svgText(x+16,y,it.t,{fs:fs-1,fill:VZ.sub});x+=iw+14;});legendRow.extra=(lines-1)*(fs+6);return out;}
+function speedAgents(d){return (d.agents||[]).filter(function(a){return a&&a.isAdmin!==true;});}
+function speedRange(d){
+  const g=kst(d.generatedAt||new Date().toISOString());if(!g)return {day:'',txt:''};
+  const ymd=g.y+'-'+p2(g.m)+'-'+p2(g.d);
+  const base=Date.UTC(g.y,g.m-1,g.d),back=(g.w+6)%7,mon=new Date(base-back*86400000);
+  return {day:ymd,txt:'기준일 '+g.m+'/'+g.d+'('+DOW[g.w]+') · 이번 주 '+(mon.getUTCMonth()+1)+'/'+mon.getUTCDate()+'(월)~'+g.m+'/'+g.d+'('+DOW[g.w]+')'};
+}
+function setShare(on){
+  ST.share=!!on;document.body.classList.toggle('share',ST.share);
+  try{const u=new URL(location.href);if(ST.share)u.searchParams.set('share','1');else u.searchParams.delete('share');history.replaceState(null,'',u.pathname+u.search+'#speed');}catch(e){}
+  if(!ST.share)buildNav();
+  render();window.scrollTo(0,0);
+}
+function speedHtml(d){
+  const R=speedRange(d);
+  const lr=d.lastRun||{},fin=lr.finishedAt||lr.startedAt;
+  const panel=function(id,title,desc){return '<div class="vz"><div class="vz-h"><div><h3>'+title+'</h3><p>'+desc+'</p></div><span class="sp"></span><button class="btn btn-ghost btn-sm no-share" onclick="exportPng(\''+id+'\')">PNG 저장</button></div><div class="vz-chart" id="'+id+'"></div></div>';};
+  return '<div class="share-only share-title"><h1>채널톡 응답 속도 · '+escH(R.day)+'</h1><p>'+escH(R.txt)+'</p></div>'+
+    '<div class="speed-top no-share"><h2>응답 속도</h2><span class="rng">'+escH(R.txt)+(fin?' · 마지막 수집 '+escH(fmtDT(fin)):'')+'</span><span class="sp"></span><button class="btn btn-secondary btn-sm" onclick="setShare(true)">공유용 보기</button></div>'+
+    panel('vzFirst','오늘 첫 발송 시각','상담사가 오늘 처음 고객에게 메시지를 보낸 시각 · 이른 순')+
+    panel('vzSpeed','이번 주 첫 응답 속도','고객 질문에 처음 답하기까지 걸린 시간 · 막대는 중앙값, ◆는 느린 10%(p90) · 빠른 순')+
+    panel('vzTrend','최근 14일 첫 발송 추이','평일 첫 발송 시각 흐름 · 주말·공휴일은 점 없이 흐리게 · 14일 중앙값이 이른 순')+
+    '<p class="hint" style="margin-top:4px">첫 응답은 영업시간(평일 10~18시) 기준, 첫 발송은 KST. 비공개 메모·봇 제외. 카톡·전화 응대는 안 보임.</p>'+
+    '<button class="btn btn-ghost btn-sm share-exit" onclick="setShare(false)">공유용 보기 끄기</button>';
+}
+function drawSpeed(){
+  if(ST.tab!=='speed'||!ST.data)return;
+  const big=ST.share;
+  const a=document.getElementById('vzFirst');if(a)a.innerHTML=chartFirst(ST.data,a.clientWidth,big);
+  const b=document.getElementById('vzSpeed');if(b)b.innerHTML=chartSpeed(ST.data,b.clientWidth,big);
+  const c=document.getElementById('vzTrend');
+  if(c){
+    if(ST.speed.att)c.innerHTML=chartTrend(ST.speed.att,c.clientWidth,big);
+    else c.innerHTML='<div class="state">'+(ST.speed.err?'근태 데이터 준비 중 — 백엔드가 아직 연결되지 않았어요':'불러오는 중…')+'</div>';
+  }
+}
+function loadSpeedAtt(){
+  if(ST.speed.loading)return;
+  ST.speed.loading=true;ST.speed.err=null;
+  rpc('ct_attendance',{p_days:14}).then(function(r){
+    ST.speed.loading=false;
+    if(!r||typeof r!=='object')throw new Error('빈 응답');
+    ST.speed.att=r;drawSpeed();
+  }).catch(function(e){
+    ST.speed.loading=false;
+    console.error('[ct-monitor] 응답 속도 — 근태 조회 실패',e&&e.raw?e.raw:e);
+    if(/ADMIN_ONLY/.test(String(e&&e.message)))return renderDenied();
+    if(!ST.speed.att)ST.speed.err=e;
+    drawSpeed();
+  });
+}
+let _vzResize=null;
+window.addEventListener('resize',function(){clearTimeout(_vzResize);_vzResize=setTimeout(drawSpeed,180);});
+
+/* ① 오늘 첫 발송 시각 — 가로 막대(07:00 기준선에서 첫 발송까지) */
+function chartFirst(d,W,big){
+  W=Math.max(300,Math.round(W||600));
+  const fs=big?14:12.5,rowH=big?34:30,barH=big?18:16;
+  const rows=speedAgents(d).map(function(a){return {name:a.name||'(이름 없음)',m:kmin(a.today&&a.today.firstMsgAt)};})
+    .sort(function(x,y){if(x.m!=null&&y.m!=null)return x.m-y.m;if(x.m!=null||y.m!=null)return x.m!=null?-1:1;return String(x.name).localeCompare(String(y.name),'ko');});
+  if(!rows.length)return '<div class="state">표시할 상담사가 없어요.</div>';
+  const nameW=Math.min(W*0.3,Math.max.apply(null,rows.map(function(r){return tw(r.name,fs);}))+14);
+  const x0=nameW,x1=W-tw('00:00',fs)-14,top=50,H=top+rows.length*rowH+26;
+  const X=function(m){return x0+(Math.max(420,Math.min(780,m))-420)/360*(x1-x0);};
+  const LG=legendRow([{kind:'box',c:VZ.early,t:'09:00 이전'},{kind:'box',c:VZ.ontime,t:'09:00~10:00'},{kind:'box',c:VZ.late,t:'10:00 이후'}],14,fs,W),EX=legendRow.extra;
+  let s='';/*오늘 첫 발송 시각*/
+  const narrow=(x1-x0)<300;
+  for(let h=7;h<=13;h++){const x=X(h*60);
+    s+='<line x1="'+x.toFixed(1)+'" x2="'+x.toFixed(1)+'" y1="'+(top-6)+'" y2="'+(top+rows.length*rowH)+'" stroke="'+VZ.grid+'"/>';
+    if(!narrow||h%2===1)s+=svgText(x,H-8,p2(h)+':00',{fs:fs-2,anchor:'middle',fill:VZ.sub,tab:1});}
+  /* 기준선 — 목표 9시 · 10시 */
+  [[540,'목표 9시','end',-4],[600,'10시','start',4]].forEach(function(r){const x=X(r[0]);
+    s+='<line x1="'+x.toFixed(1)+'" x2="'+x.toFixed(1)+'" y1="'+(top-14)+'" y2="'+(top+rows.length*rowH)+'" stroke="'+VZ.ref+'" stroke-dasharray="4 3"/>';
+    s+=svgText(x+r[3],top-17,r[1],{fs:fs-2,anchor:r[2],fill:VZ.sub,bold:1});});
+  rows.forEach(function(r,i){
+    const y=top+i*rowH,cy=y+rowH/2;
+    s+=svgText(x0-10,cy+fs*0.35,r.name,{fs:fs,anchor:'end',fill:r.m==null?VZ.faint:VZ.ink});
+    if(r.m==null){s+=svgText(x0+6,cy+fs*0.35,'—',{fs:fs,fill:VZ.faint});return;}
+    const c=VZ[stClass(r.m)],xe=X(r.m);
+    s+='<g><title>'+escH(r.name+' · 첫 발송 '+hhmm(r.m))+'</title>'+hbar(x0,cy-barH/2,xe-x0,barH,c)+'</g>';
+    s+=svgText(Math.max(xe,x0)+6,cy+fs*0.35,hhmm(r.m),{fs:fs,fill:VZ.ink,bold:1,tab:1});
+  });
+  s+='<line x1="'+x0+'" x2="'+x0+'" y1="'+(top-6)+'" y2="'+(top+rows.length*rowH)+'" stroke="'+VZ.axis+'"/>';
+  return svgOpen(W,H+EX,'오늘 첫 발송 시각')+LG+'<g transform="translate(0,'+EX+')">'+s+'</g></svg>';
+}
+
+/* ② 이번 주 첫 응답 속도 — 중앙값 막대 + p90 마커(◆) */
+function chartSpeed(d,W,big){
+  W=Math.max(300,Math.round(W||600));
+  const fs=big?14:12.5,barH=big?18:16,CAP=120;
+  const mins=function(h){return (h==null||isNaN(h))?null:Math.round(Number(h)*60);};
+  const rows=speedAgents(d).map(function(a){return {name:a.name||'(이름 없음)',med:mins(a.medianBizH),p90:mins(a.p90BizH),thin:n0(a.answeredWeek)<5};})
+    .sort(function(x,y){if(x.med!=null&&y.med!=null)return x.med-y.med||n0(x.p90)-n0(y.p90);if(x.med!=null||y.med!=null)return x.med!=null?-1:1;return String(x.name).localeCompare(String(y.name),'ko');});
+  if(!rows.length)return '<div class="state">표시할 상담사가 없어요.</div>';
+  const maxV=Math.max.apply(null,rows.map(function(r){return Math.max(n0(r.med),n0(r.p90));}).concat([1]));
+  const capped=maxV>CAP;
+  const xmax=capped?CAP:([20,30,40,60,90,120].find(function(v){return v>=maxV;})||CAP);
+  const step=xmax<=20?5:(xmax<=60?10:30);
+  const fm=function(m){return m<1?'1분 미만':m+'분';};
+  const lab=function(r){if(r.med==null)return '—';return fm(r.med)+(r.p90!=null?' / p90 '+(r.p90>CAP?CAP+'분+':fm(r.p90)):'');};
+  const narrow=W<560;
+  const nameW=Math.min(W*0.3,Math.max.apply(null,rows.map(function(r){return tw(r.name,fs);}))+14);
+  const gut=narrow?14:Math.min(230,Math.max.apply(null,rows.map(function(r){return tw(lab(r),fs)+(r.thin?tw('표본 적음',fs-1)+12:0);}))+20);
+  const rowH=narrow?(big?52:46):(big?34:30);
+  const x0=nameW,x1=W-gut,top=50,H=top+rows.length*rowH+26;
+  const X=function(m){return x0+Math.min(m,xmax)/xmax*(x1-x0);};
+  const LG=legendRow([{kind:'box',c:VZ.bar,t:'중앙값'},{kind:'dia',c:VZ.p90,t:'p90 (느린 10%)'},{kind:'dash',c:VZ.ref,t:'기준 10분'}],14,fs,W),EX=legendRow.extra;
+  let s='';/*이번 주 첫 응답 속도*/
+  for(let v=0;v<=xmax;v+=step){const x=X(v);
+    s+='<line x1="'+x.toFixed(1)+'" x2="'+x.toFixed(1)+'" y1="'+(top-6)+'" y2="'+(top+rows.length*rowH)+'" stroke="'+VZ.grid+'"/>';
+    s+=svgText(x,H-8,(v===xmax&&capped)?v+'+':String(v),{fs:fs-2,anchor:'middle',fill:VZ.sub,tab:1});}
+  if(xmax>=10){const x=X(10);
+    s+='<line x1="'+x.toFixed(1)+'" x2="'+x.toFixed(1)+'" y1="'+(top-14)+'" y2="'+(top+rows.length*rowH)+'" stroke="'+VZ.ref+'" stroke-dasharray="4 3"/>';
+    s+=svgText(x+4,top-17,'10분',{fs:fs-2,fill:VZ.sub,bold:1});}
+  rows.forEach(function(r,i){
+    const y=top+i*rowH,cy=narrow?y+barH/2+4:y+rowH/2;
+    s+=svgText(x0-10,cy+fs*0.35,r.name,{fs:fs,anchor:'end',fill:r.med==null?VZ.faint:VZ.ink});
+    if(r.med==null){s+=svgText(x0+6,cy+fs*0.35,'—',{fs:fs,fill:VZ.faint});return;}
+    const xm=X(r.med);
+    let g='<g><title>'+escH(r.name+' · 중앙값 '+fm(r.med)+(r.p90!=null?' · p90 '+(r.p90>CAP?CAP+'분 넘음':fm(r.p90)):''))+'</title>'+hbar(x0,cy-barH/2,Math.max(xm-x0,2),barH,VZ.bar);
+    if(r.p90!=null){const xp=X(r.p90);
+      if(xp>xm+1)g+='<line x1="'+xm.toFixed(1)+'" x2="'+xp.toFixed(1)+'" y1="'+cy.toFixed(1)+'" y2="'+cy.toFixed(1)+'" stroke="'+VZ.p90+'" stroke-width="1.2"/>';
+      g+='<path d="M'+xp.toFixed(1)+','+(cy-6).toFixed(1)+'l6,6 -6,6 -6,-6z" fill="'+VZ.p90+'" stroke="#fff" stroke-width="2" paint-order="stroke"/>';}
+    s+=g+'</g>';
+    const t=lab(r);
+    if(narrow){
+      const ty=y+barH+fs+8;
+      s+=svgText(x0,ty,t,{fs:fs-1,fill:VZ.ink,tab:1});
+      if(r.thin)s+=svgText(x0+tw(t,fs-1)+10,ty,'표본 적음',{fs:fs-2,fill:VZ.faint});
+    }else{
+      s+=svgText(x1+14,cy+fs*0.35,t,{fs:fs,fill:VZ.ink,tab:1});
+      if(r.thin)s+=svgText(x1+14+tw(t,fs)+10,cy+fs*0.35,'표본 적음',{fs:fs-1,fill:VZ.faint});
+    }
+  });
+  s+='<line x1="'+x0+'" x2="'+x0+'" y1="'+(top-6)+'" y2="'+(top+rows.length*rowH)+'" stroke="'+VZ.axis+'"/>';
+  return svgOpen(W,H+EX,'이번 주 첫 응답 속도')+LG+'<g transform="translate(0,'+EX+')">'+s+'</g></svg>';
+}
+
+/* ③ 최근 14일 첫 발송 추이 — 상담사별 스몰 멀티플 */
+function chartTrend(att,W,big){
+  W=Math.max(300,Math.round(W||600));
+  const fs=big?13.5:12;
+  const days=(att.days||[]).slice().sort();
+  const med=function(arr){if(!arr.length)return null;const a=arr.slice().sort(function(x,y){return x-y;});const k=Math.floor(a.length/2);return a.length%2?a[k]:(a[k-1]+a[k])/2;};
+  const cards=(att.agents||[]).filter(function(a){return a&&a.isAdmin!==true;}).map(function(a){
+    const pts=days.map(function(y){const off=dayInfo(y).off;const c=a.byDay&&a.byDay[y];const m=c?kmin(c.firstMsgAt):null;return {y:y,off:off,m:off?null:m};});
+    return {name:a.name||'(이름 없음)',pts:pts,med:med(pts.filter(function(p){return p.m!=null;}).map(function(p){return p.m;}))};
+  }).sort(function(x,y){if(x.med!=null&&y.med!=null)return x.med-y.med;if(x.med!=null||y.med!=null)return x.med!=null?-1:1;return String(x.name).localeCompare(String(y.name),'ko');});
+  if(!cards.length||!days.length)return '<div class="state">표시할 상담사가 없어요.</div>';
+  const cols=W>=900?3:(W>=560?2:1),gap=12,cw=(W-gap*(cols-1))/cols,ch=big?186:164;
+  const rowsN=Math.ceil(cards.length/cols),legH=24,H=legH+rowsN*ch+(rowsN-1)*gap;
+  const LG=legendRow([{kind:'box',c:VZ.early,t:'09:00 이전'},{kind:'box',c:VZ.ontime,t:'09:00~10:00'},{kind:'box',c:VZ.late,t:'10:00 이후'},{kind:'dash',c:VZ.ref,t:'9시·10시'}],14,fs,W),EX=legendRow.extra;
+  let s='';/*최근 14일 첫 발송 추이*/
+  cards.forEach(function(cd,i){
+    const cx=(i%cols)*(cw+gap),cy=legH+Math.floor(i/cols)*(ch+gap);
+    s+='<g transform="translate('+cx.toFixed(1)+','+cy.toFixed(1)+')">';
+    s+='<rect x="0.5" y="0.5" width="'+(cw-1).toFixed(1)+'" height="'+(ch-1)+'" rx="8" fill="#fff" stroke="#DDE1E6"/>';
+    s+=svgText(12,22,cd.name,{fs:fs+1,bold:1});
+    s+=svgText(cw-12,22,'14일 중앙값 '+(cd.med==null?'—':hhmm(cd.med)),{fs:fs-1,anchor:'end',fill:VZ.sub,tab:1});
+    const px0=40,px1=cw-14,py0=38,py1=ch-26;
+    const Y=function(m){return py1-(Math.max(420,Math.min(780,m))-420)/360*(py1-py0);};
+    const Xd=function(j){return days.length<2?(px0+px1)/2:px0+j/(days.length-1)*(px1-px0);};
+    [420,540,600,660,780].forEach(function(m){const y=Y(m);
+      if(m===540||m===600)s+='<line x1="'+px0+'" x2="'+px1+'" y1="'+y.toFixed(1)+'" y2="'+y.toFixed(1)+'" stroke="'+VZ.ref+'" stroke-dasharray="4 3" stroke-opacity=".7"/>';
+      else s+='<line x1="'+px0+'" x2="'+px1+'" y1="'+y.toFixed(1)+'" y2="'+y.toFixed(1)+'" stroke="'+VZ.grid+'"/>';
+      s+=svgText(px0-6,y+3.5,p2(m/60)+'시',{fs:fs-3,anchor:'end',fill:VZ.sub,tab:1});});
+    /* x축: 날짜 눈금 — 주말·공휴일은 흐리게 */
+    cd.pts.forEach(function(p,j){const x=Xd(j);
+      s+='<line x1="'+x.toFixed(1)+'" x2="'+x.toFixed(1)+'" y1="'+py1+'" y2="'+(py1+4)+'" stroke="'+(p.off?VZ.grid:VZ.axis)+'"/>';});
+    const lbl=[0,Math.floor((days.length-1)/2),days.length-1].filter(function(v,k,a){return a.indexOf(v)===k;});
+    lbl.forEach(function(j){const di=dayInfo(days[j]);s+=svgText(Xd(j),py1+16,di.m+'/'+di.d,{fs:fs-3,anchor:j===0?'start':(j===days.length-1?'end':'middle'),fill:di.off?VZ.faint:VZ.sub,tab:1});});
+    /* 선 — 연속한 날끼리만 잇고, 빈 날·주말에서 끊는다 */
+    let path='';
+    cd.pts.forEach(function(p,j){if(p.m==null)return;const prev=j>0?cd.pts[j-1]:null;
+      path+=((prev&&prev.m!=null)?'L':'M')+Xd(j).toFixed(1)+','+Y(p.m).toFixed(1);});
+    if(path)s+='<path d="'+path+'" fill="none" stroke="'+VZ.ontime+'" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".55"/>';
+    cd.pts.forEach(function(p,j){if(p.m==null)return;const di=dayInfo(p.y);
+      s+='<circle cx="'+Xd(j).toFixed(1)+'" cy="'+Y(p.m).toFixed(1)+'" r="4" fill="'+VZ[stClass(p.m)]+'" stroke="#fff" stroke-width="2"><title>'+escH(cd.name+' · '+di.m+'/'+di.d+'('+DOW[di.w]+') '+hhmm(p.m))+'</title></circle>';});
+    s+='</g>';
+  });
+  return svgOpen(W,H+EX,'최근 14일 첫 발송 추이')+LG+'<g transform="translate(0,'+EX+')">'+s+'</g></svg>';
+}
+
+/* PNG 저장 — 패널 제목·설명을 얹어 2배 해상도로 */
+function exportPng(id){
+  const box=document.getElementById(id);const svg=box&&box.querySelector('svg');if(!svg)return;
+  const panel=box.closest('.vz'),title=panel?panel.querySelector('h3').textContent:'',desc=panel?panel.querySelector('.vz-h p').textContent:'';
+  const R=speedRange(ST.data||{});
+  const w=+svg.getAttribute('width'),h=+svg.getAttribute('height'),pad=20,head=64,W=w+pad*2,H=h+head+pad;
+  const inner=svg.outerHTML.replace('<svg ','<svg x="'+pad+'" y="'+head+'" ');
+  const font=VZ_FONT.replace(/'/g,'&#39;');
+  const out='<svg xmlns="http://www.w3.org/2000/svg" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" font-family="'+font+'">'+
+    '<rect width="100%" height="100%" fill="#fff"/>'+
+    '<text x="'+pad+'" y="30" font-size="17" font-weight="700" fill="#1A1D21">'+escH(title+' · '+R.day)+'</text>'+
+    '<text x="'+pad+'" y="50" font-size="12" fill="#6B7785">'+escH(desc)+'</text>'+inner+'</svg>';
+  const img=new Image();
+  img.onload=function(){
+    const c=document.createElement('canvas');c.width=W*2;c.height=H*2;
+    const ctx=c.getContext('2d');ctx.scale(2,2);ctx.drawImage(img,0,0);
+    c.toBlob(function(b){if(!b)return;const a=document.createElement('a');a.href=URL.createObjectURL(b);
+      a.download='채널톡_'+title.replace(/\s+/g,'_')+'_'+R.day+'.png';document.body.appendChild(a);a.click();
+      setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},500);},'image/png');
+  };
+  img.onerror=function(e){console.error('[ct-monitor] PNG 변환 실패',e);};
+  img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(out);
+}
+
 /* ===================== 목업 (?mock=…) — 전부 지어낸 데이터 ===================== */
 function mockRpc(fn,args){
   return new Promise(function(resolve,reject){setTimeout(function(){
@@ -913,6 +1207,7 @@ function mockBoard(){
     {name:A[1],managerId:'m-b',isAdmin:false,waiting:2,alert:1,escalate:0,answeredWeek:51,medianBizH:.3,p90BizH:4.6,neglected30:1,today:{firstMsgAt:at(10,47),lastMsgAt:at(18,5),chatsContacted:17,messages:84}},
     {name:A[2],managerId:'m-c',isAdmin:false,waiting:2,alert:0,escalate:1,answeredWeek:47,medianBizH:.1,p90BizH:1.8,neglected30:0,today:{firstMsgAt:at(9,58),lastMsgAt:at(16,30),chatsContacted:19,messages:97}},
     {name:'최가온',managerId:'m-d',isAdmin:false,waiting:0,alert:0,escalate:0,answeredWeek:12,medianBizH:.2,p90BizH:1.1,neglected30:0,today:null},
+    {name:'정다온',managerId:'m-e',isAdmin:false,waiting:0,alert:0,escalate:0,answeredWeek:3,medianBizH:.04,p90BizH:2.6,neglected30:0,today:{firstMsgAt:at(8,41),lastMsgAt:at(12,10),chatsContacted:4,messages:11}},
     {name:'운영팀장(가짜)',managerId:'m-x',isAdmin:true,waiting:0,alert:0,escalate:0,answeredWeek:3,medianBizH:null,p90BizH:null,neglected30:0,today:{firstMsgAt:at(11,20),lastMsgAt:at(11,25),chatsContacted:1,messages:2}},
     {name:'공용DB(가짜)',managerId:'m-y',isAdmin:true,waiting:0,alert:0,escalate:0,answeredWeek:0,medianBizH:null,p90BizH:null,neglected30:0,today:null}
   ];
@@ -931,7 +1226,7 @@ function mockAtt(n){
   const now=Date.now(),days=[];
   for(let i=n-1;i>=0;i--){days.push(new Date(now+9*3600*1000-i*86400000).toISOString().slice(0,10));}
   const mk=function(y,hh,mm){return y+'T'+p2(hh)+':'+p2(mm)+':00+09:00';};
-  const people=[['김하늘',8,50,false],['박서준',9,55,false],['이도윤',9,20,false],['최가온',9,40,false],['운영팀장(가짜)',11,0,true],['공용DB(가짜)',13,0,true]];
+  const people=[['김하늘',8,50,false],['박서준',9,55,false],['이도윤',9,20,false],['최가온',9,40,false],['정다온',8,45,false],['운영팀장(가짜)',11,0,true],['공용DB(가짜)',13,0,true]];
   const agents=people.map(function(p,ai){
     const byDay={};
     days.forEach(function(y,di){
