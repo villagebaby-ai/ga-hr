@@ -1206,7 +1206,7 @@ function opsHtml(){
   }
   const ag=opsAgents();
   const panel=function(id,title,desc,note){return '<div class="vz"><div class="vz-h"><div><h3>'+title+'</h3><p>'+desc+'</p></div></div><div class="vz-chart" id="'+id+'"></div>'+(note?'<div class="ops-note">'+note+'</div>':'')+'</div>';};
-  h+=panel('opsLate','① 지각 빈도','평일 중 첫 발송이 10:00 넘었거나 발송이 없던 날의 비율 · 높은 순 · 오른쪽은 주별 추이');
+  h+=panel('opsLate','① 지각 빈도','막대 안 「지각 n일/평일 m일」 = 최근 기간 평일 m일 중 첫 발송이 10:00 넘었거나 발송이 없던 날 n일 · 높은 순 · 오른쪽 숫자는 그중 발송이 아예 없던 날 · 맨 오른쪽은 주별 추이');
   h+=panel('opsMorning','② 아침 처리 시각','밤새(영업시간 밖) 들어온 건을 처리한 시각 · 중앙값 막대 + p90 ◆ · 이른 순');
   h+=panel('opsLast','③ 마지막 발송 시각','하루 마지막으로 고객에게 보낸 시각 · 중앙값 ● + p90 ◆ · 늦은 순');
   h+='<div class="vz"><div class="vz-h"><div><h3>④ 약속 이행</h3><p>「확인해서 보내드릴게요」 류 약속 뒤 실제로 답한 비율과 걸린 시간 · 미이행 비율 높은 순</p></div></div>'+promiseTable(d,ag)+'<div class="ops-note">미이행 비율 20% 초과는 주황. 이행 시간은 영업시간 기준.</div></div>';
@@ -1308,7 +1308,7 @@ function chartLate(d,ag,Win){
     const y=top+i*rowH,cy=y+rowH/2;
     s+=svgText(x0-10,cy+fs*0.35,r.name,{fs:fs,anchor:'end',fill:r.r==null?VZ.faint:VZ.ink});
     if(r.r==null){s+=svgText(x0+6,cy+fs*0.35,'평일 기록 없음',{fs:fs-1,fill:VZ.faint});return;}
-    const w=X(r.r)-x0,lab=r.late+'/'+r.wd;
+    const w=X(r.r)-x0,lab='지각 '+r.late+'일/평일 '+r.wd+'일';
     s+='<g><title>'+escH(r.name+' · 지각 '+r.late+'일 / 평일 '+r.wd+'일 ('+pct(r.r)+') · 미발송 '+r.nos+'일')+'</title>'+hbar(x0,cy-barH/2,Math.max(w,0),barH,VZ.bar)+'</g>';
     if(w>tw(lab,fs-1)+12)s+=svgText(x0+6,cy+fs*0.33,lab,{fs:fs-1,fill:'#fff',bold:1,tab:1});
     else s+=svgText(x0+Math.max(w,0)+6,cy+fs*0.33,lab,{fs:fs-1,fill:VZ.ink,bold:1,tab:1});
