@@ -118,6 +118,44 @@ tr.esc td:first-child{box-shadow:inset 3px 0 0 var(--s-esc)}
 .empty{padding:26px 12px;text-align:center;color:var(--faint);font-size:13px}
 .hint{font-size:11.5px;color:var(--sub);line-height:1.65}
 .foot-note{font-size:11.5px;color:var(--sub);line-height:1.65;padding:10px 16px;border-top:1px solid #EEF0F3}
+
+/* ===================== 조치 기록 (처리 완료 · 상담사 전달 · 보류) ===================== */
+.act-strip{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;background:#fff;border:1px solid var(--line);border-left:3px solid var(--navy);border-radius:var(--r);padding:8px 14px;font-size:12.5px;color:var(--sub);margin-bottom:14px}
+.act-strip .t{font-weight:700;color:var(--navy)}
+.act-strip b{color:var(--ink);font-variant-numeric:tabular-nums}
+.act-strip b.hot{color:var(--s-esc)}
+.act-strip .tg{margin-left:auto;display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--ink);user-select:none}
+.act-strip .tg input{accent-color:var(--navy);width:15px;height:15px;cursor:pointer}
+.act-strip.off{border-left-color:var(--faint)}
+td.act{white-space:nowrap;min-width:96px}
+td.act .memo{display:block;max-width:240px;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;font-size:12px;color:var(--ink);margin-top:3px;line-height:1.5}
+td.act .lnks{margin-top:2px}
+td.act .lnk{background:none;border:0;padding:0;color:var(--navy-l);font-size:11.5px;cursor:pointer;margin-right:10px;font-family:inherit}
+td.act .lnk:hover{text-decoration:underline}
+td.act .btn-sm{padding:4px 12px}
+.pill.a-done{background:var(--ok-bg);color:var(--ok)}
+.pill.a-forward{background:#EAF0F7;color:var(--navy-l);border:1px solid #C9D6E6}
+.pill.a-hold{background:var(--s-warn-bg);color:var(--s-warn);border:1px solid #E8C87A}
+.pill.reopen{background:#fff;color:var(--s-esc);border:1px solid var(--s-esc);margin-left:5px}
+tr.past td.act{opacity:1}
+tr.acted td{background:#FAFBFC}
+tr.acted td:not(.act){opacity:.5}
+tr.acted td:first-child{box-shadow:none}
+.act-bg{position:fixed;inset:0;background:rgba(15,23,42,.38);z-index:100;display:flex;align-items:center;justify-content:center;padding:16px}
+.act-modal{background:#fff;border-radius:var(--r-lg);width:100%;max-width:420px;padding:20px 20px 16px;box-shadow:0 12px 32px rgba(0,0,0,.2)}
+.act-modal h4{font-size:15.5px;color:var(--ink)}
+.act-modal .ctx{font-size:12px;color:var(--sub);background:#F7F8FA;border-radius:var(--r);padding:8px 10px;margin:10px 0 14px;line-height:1.6;word-break:keep-all;overflow-wrap:anywhere}
+.act-modal .ctx b{color:var(--ink);font-weight:500}
+.act-modal .lb{display:block;font-size:12.5px;font-weight:700;margin-bottom:6px}
+.act-modal .lb .hint{font-weight:400;margin-left:4px}
+.act-opts{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:14px}
+.act-opt{border:1px solid var(--line);background:#fff;border-radius:var(--r);padding:9px 4px;font-size:13px;font-weight:700;color:var(--sub);cursor:pointer;font-family:inherit}
+.act-opt:hover{background:#F7F8FA}
+.act-opt.on.done{border-color:var(--ok);color:var(--ok);background:var(--ok-bg)}
+.act-opt.on.forward{border-color:var(--navy-l);color:var(--navy-l);background:#EAF0F7}
+.act-opt.on.hold{border-color:#D9A93F;color:var(--s-warn);background:var(--s-warn-bg)}
+.act-modal .msg{color:var(--s-esc);font-size:12px;min-height:18px;margin-top:6px}
+.act-modal .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
 details.fold{border-top:1px solid var(--line)}
 details.fold summary{cursor:pointer;padding:10px 16px;font-size:12.5px;color:var(--sub);font-weight:500;list-style:none}
 details.fold summary::-webkit-details-marker{display:none}
@@ -335,7 +373,7 @@ const sb=(!MOCK&&window.supabase)?supabase.createClient(SUPA_URL,SUPA_KEY):null;
 const REFRESH_MS=5*60*1000;
 const TABS=[['board','대기 보드'],['agents','상담사 주간'],['weekly','주간 추이'],['attendance','근태'],['speed','응답 속도'],['ops','운영 지표']];
 const SHARE0=new URLSearchParams(location.search).get('share')==='1';
-const ST={ops:{days:30,data:null,loading:false,err:null,sel:[]},speed:{att:null,loading:false,err:null},share:false,att:{days:14,data:null,loading:false,err:null},tab:'board',data:null,email:'',timer:null,loading:false,foldOpen:false,loadedAt:0};
+const ST={act:{map:{},rows:{},off:false,showDone:false},ops:{days:30,data:null,loading:false,err:null,sel:[]},speed:{att:null,loading:false,err:null},share:false,att:{days:14,data:null,loading:false,err:null},tab:'board',data:null,email:'',timer:null,loading:false,foldOpen:false,loadedAt:0};
 
 function rpc(fn,args){
   if(MOCK)return mockRpc(fn,args);
@@ -518,7 +556,8 @@ function enter(){
 function loadBoard(manual){
   if(ST.loading)return Promise.resolve();
   ST.loading=true;setRefreshBusy(true);
-  return rpc('ct_board').then(function(d){
+  return Promise.all([rpc('ct_board'),loadActs()]).then(function(rs){
+    const d=rs[0];
     ST.loading=false;setRefreshBusy(false);
     if(!d||typeof d!=='object'){const e=new Error('빈 응답');throw e;}
     ST.data=d;ST.loadedAt=Date.now();
@@ -553,7 +592,7 @@ function buildNav(){
 function go(tab){
   ST.tab=tab;
   try{history.replaceState(null,'',location.pathname+location.search+'#'+tab);}catch(e){}
-  closePop();buildNav();render();window.scrollTo(0,0);
+  closePop();closeAct();buildNav();render();window.scrollTo(0,0);
 }
 function render(){
   const el=document.getElementById('content');
@@ -585,6 +624,146 @@ function headHtml(title){
   return '<div class="page-h"><h2>'+escH(title)+'</h2><div class="meta">'+parts.join(' · ')+'<br>'+line2+promNote+warn+'</div></div>';
 }
 
+/* ===================== 조치 기록 (처리 완료 · 상담사 전달 · 보류) =====================
+   · 백엔드: rpc ct_actions() → [{section,chatId,action,memo,refAt,actor,actedAt}]
+             rpc ct_action_set(p_section,p_chat_id,p_action,p_memo,p_ref_at) → 저장된 행
+             rpc ct_action_clear(p_section,p_chat_id) → boolean
+   · 구역 키: wait(대기 중) · neg(방치 확정) · intake(접수 대기)
+   · refAt = 조치 당시 그 행의 고객 질문(접수) 시각. 이후 더 늦은 질문으로 다시 걸리면 '재발'로 다시 띄운다
+   · 처리 완료·상담사 전달은 기본 숨김(토글로 보기), 보류는 목록에 남겨 둔다
+   · 서버 함수가 아직 없으면 조치 기능만 끄고 보드는 그대로 보여 준다 */
+const ACT_TYPES={done:['처리 완료','a-done'],forward:['상담사 전달','a-forward'],hold:['보류','a-hold']};
+const ACT_SEC={wait:'대기 중',neg:'방치 확정',intake:'접수 대기'};
+function loadActs(){
+  if(ST.act.off)return Promise.resolve();
+  return rpc('ct_actions').then(function(list){
+    const m={};(Array.isArray(list)?list:[]).forEach(function(a){if(a&&a.section&&a.chatId)m[a.section+':'+a.chatId]=a;});
+    ST.act.map=m;
+  }).catch(function(e){
+    if(isMissingFn(e)){ST.act.off=true;return;}
+    /* 그 밖의 오류는 지난 조치 목록을 유지 */
+    console.error('[ct-monitor] 조치 목록 불러오기 실패',e&&e.raw?e.raw:e);
+  });
+}
+function actKey(sec,r){return sec+':'+(r&&r.chatId!=null?r.chatId:'');}
+/* open(미처리) · reopen(재발) · hold(보류) · closed(처리 완료·상담사 전달) */
+function actState(sec,r){
+  if(ST.act.off||!r||r.chatId==null)return {st:'open'};
+  const a=ST.act.map[actKey(sec,r)];
+  if(!a)return {st:'open'};
+  const ra=Date.parse(a.refAt),ca=Date.parse(r.customerAt);
+  if(!isNaN(ra)&&!isNaN(ca)&&ca>ra+1000)return {st:'reopen',a:a};
+  return {st:a.action==='hold'?'hold':'closed',a:a};
+}
+function actVisible(sec,r){return ST.act.showDone||actState(sec,r).st!=='closed';}
+function actCount(sec,rows){
+  const c={open:0,hold:0,closed:0};
+  (rows||[]).forEach(function(r){const s=actState(sec,r).st;if(s==='hold')c.hold++;else if(s==='closed')c.closed++;else c.open++;});
+  return c;
+}
+function actWho(a){const e=String(a.actor||'');return escH(e.split('@')[0]||'—')+' · '+escH(fmtDT(a.actedAt));}
+function actTh(){return ST.act.off?'':'<th>조치</th>';}
+function actCell(sec,r){
+  if(ST.act.off)return '';
+  if(!r||r.chatId==null)return '<td class="act"><span class="hint">—</span></td>';
+  const k=actKey(sec,r);ST.act.rows[k]={sec:sec,r:r};
+  const s=actState(sec,r),a=s.a,kA=' data-k="'+escH(k)+'"';
+  if(s.st==='open')return '<td class="act"><button class="btn btn-ghost btn-sm"'+kA+' onclick="openAct(this.dataset.k)">조치</button></td>';
+  if(s.st==='reopen'){
+    const t=ACT_TYPES[a.action]||['조치',''];
+    return '<td class="act"><button class="btn btn-ghost btn-sm"'+kA+' onclick="openAct(this.dataset.k)">조치</button>'+
+      '<span class="pill reopen" title="'+escH('이전 조치 뒤 고객이 다시 질문해 또 걸린 건'+(a.memo?' · 이전 메모: '+a.memo:''))+'">재발</span>'+
+      '<span class="s">이전 '+escH(t[0])+' · '+actWho(a)+'</span></td>';
+  }
+  const t=ACT_TYPES[a.action]||[a.action,''];
+  return '<td class="act"><span class="pill '+t[1]+'">'+escH(t[0])+'</span>'+
+    (a.memo?'<span class="memo">'+escH(a.memo)+'</span>':'')+
+    '<span class="s">'+actWho(a)+'</span>'+
+    '<div class="lnks"><button class="lnk"'+kA+' onclick="openAct(this.dataset.k)">수정</button><button class="lnk"'+kA+' onclick="undoAct(this.dataset.k)">되돌리기</button></div></td>';
+}
+function actRowCls(sec,r,cls){
+  if(actState(sec,r).st==='closed'){cls=cls.filter(function(c){return c!=='esc';});cls.push('acted');}
+  return cls.length?' class="'+cls.join(' ')+'"':'';
+}
+/* 카드 머리 꼬리말 — 미처리 · 보류 · 처리됨 */
+function actSub(c){
+  if(ST.act.off)return '';
+  return ' · 미처리 <b>'+c.open+'</b>'+(c.hold?' · 보류 '+c.hold:'')+(c.closed?' · 처리됨 '+c.closed+(ST.act.showDone?'':' (숨김)'):'');
+}
+function actEmpty(c,msg){return (!ST.act.off&&c.closed&&!ST.act.showDone)?'남은 건이 없어요. 처리된 '+c.closed+'건은 위의 &#39;처리된 건 보기&#39;로 볼 수 있어요.':msg;}
+function actStrip(cw,cn,ci){
+  if(ST.act.off)return '<div class="act-strip off"><span class="t">조치 기록</span><span>서버에 조치 기록 기능이 아직 연결되지 않아 버튼을 숨겼어요.</span></div>';
+  const v=function(n){return '<b'+(n?' class="hot"':'')+'>'+fmtN(n)+'</b>';};
+  const hold=cw.hold+cn.hold+ci.hold,closed=cw.closed+cn.closed+ci.closed;
+  return '<div class="act-strip"><span class="t">미처리</span>'+
+    '<span>대기 중 '+v(cw.open)+'</span><span>방치 확정 '+v(cn.open)+'</span><span>접수 대기 '+v(ci.open)+'</span>'+
+    '<span>보류 <b>'+fmtN(hold)+'</b></span><span>처리됨 <b>'+fmtN(closed)+'</b></span>'+
+    '<label class="tg"><input type="checkbox"'+(ST.act.showDone?' checked':'')+' onchange="toggleDone(this.checked)">처리된 건 보기</label></div>';
+}
+function toggleDone(on){ST.act.showDone=!!on;render();}
+
+/* 조치 팝업 */
+function closeAct(){const m=document.getElementById('actBg');if(m)m.remove();document.removeEventListener('keydown',actKeyEsc);}
+function actKeyEsc(e){if(e.key==='Escape')closeAct();}
+function openAct(k){
+  const x=ST.act.rows[k];if(!x)return;
+  closeAct();
+  const r=x.r,s=actState(x.sec,r),cur=(s.st==='hold'||s.st==='closed')?s.a:null;
+  const q=String((r.status==='promised'?r.holdText:r.questionText)||'');
+  const bg=document.createElement('div');bg.id='actBg';bg.className='act-bg';
+  bg.onclick=function(e){if(e.target===bg)closeAct();};
+  bg.innerHTML='<div class="act-modal" role="dialog" aria-modal="true" aria-label="조치 기록">'+
+    '<h4>'+(cur?'조치 수정':'조치 기록')+'</h4>'+
+    '<div class="ctx"><b>'+escH(ACT_SEC[x.sec]||'')+'</b> · '+escH(r.customerMasked||'—')+' · '+escH(fmtDT(r.customerAt))+
+      (q?'<br>'+escH(cut(q,80)):'')+'<br>책임 '+escH(r.owner||'—')+(r.assignee&&r.assignee!==r.owner?' · 배정 '+escH(r.assignee):'')+
+      (s.st==='reopen'?'<br><span style="color:var(--s-esc)">재발 · 이전 '+escH((ACT_TYPES[s.a.action]||['조치'])[0])+(s.a.memo?' — '+escH(s.a.memo):'')+'</span>':'')+'</div>'+
+    '<span class="lb">조치</span><div class="act-opts">'+
+      ['done','forward','hold'].map(function(t){return '<button type="button" class="act-opt '+t+(cur&&cur.action===t?' on':'')+'" data-t="'+t+'" onclick="pickAct(this)">'+ACT_TYPES[t][0]+'</button>';}).join('')+'</div>'+
+    '<label class="lb" for="actMemo">메모 <span class="hint">한 줄 · 200자 이내 · 선택</span></label>'+
+    '<input class="input" id="actMemo" maxlength="200" autocomplete="off" placeholder="예: 고객에게 서류 재발송 완료" value="'+escH(cur&&cur.memo||'')+'">'+
+    '<div class="msg" id="actMsg"></div>'+
+    '<div class="btns"><button class="btn btn-ghost btn-sm" onclick="closeAct()">취소</button>'+
+      '<button class="btn btn-primary btn-sm" id="actSave" data-k="'+escH(k)+'" onclick="saveAct(this.dataset.k)"'+(cur?'':' disabled')+'>저장</button></div></div>';
+  document.body.appendChild(bg);
+  document.addEventListener('keydown',actKeyEsc);
+  const mi=document.getElementById('actMemo');
+  mi.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing){e.preventDefault();const b=document.getElementById('actSave');if(b&&!b.disabled)saveAct(b.dataset.k);}});
+  if(cur)mi.focus();
+}
+function pickAct(btn){
+  document.querySelectorAll('#actBg .act-opt').forEach(function(b){b.classList.toggle('on',b===btn);});
+  const s=document.getElementById('actSave');if(s)s.disabled=false;
+  const mi=document.getElementById('actMemo');if(mi)mi.focus();
+}
+function actErr(e){
+  const m=String((e&&e.message)||'');
+  if(/ADMIN_ONLY/.test(m))return '관리자만 조치를 남길 수 있어요.';
+  if(/JWT|not authenticated|401/i.test(m))return '로그인이 만료됐어요. 새로고침 후 다시 로그인해 주세요.';
+  return '저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.';
+}
+function saveAct(k){
+  const x=ST.act.rows[k];if(!x)return closeAct();
+  const on=document.querySelector('#actBg .act-opt.on');
+  const msg=document.getElementById('actMsg');
+  if(!on){msg.textContent='조치를 골라 주세요.';return;}
+  const memo=String(document.getElementById('actMemo').value||'').replace(/\s+/g,' ').trim().slice(0,200);
+  const btn=document.getElementById('actSave');btn.disabled=true;btn.textContent='저장 중…';
+  rpc('ct_action_set',{p_section:x.sec,p_chat_id:String(x.r.chatId),p_action:on.dataset.t,p_memo:memo||null,p_ref_at:x.r.customerAt||null}).then(function(row){
+    ST.act.map[k]=row||{section:x.sec,chatId:String(x.r.chatId),action:on.dataset.t,memo:memo||null,refAt:x.r.customerAt||null,actor:ST.email,actedAt:new Date().toISOString()};
+    closeAct();buildNav();render();
+  }).catch(function(e){
+    console.error('[ct-monitor] 조치 저장 실패',e&&e.raw?e.raw:e);
+    btn.disabled=false;btn.textContent='저장';msg.textContent=actErr(e);
+  });
+}
+function undoAct(k){
+  const x=ST.act.rows[k],a=ST.act.map[k];if(!x||!a)return;
+  if(!confirm('이 조치를 되돌릴까요?\n'+((ACT_TYPES[a.action]||['조치'])[0])+(a.memo?' — '+a.memo:'')+'\n\n되돌리면 다시 미처리로 보여요.'))return;
+  rpc('ct_action_clear',{p_section:x.sec,p_chat_id:String(x.r.chatId)}).then(function(){
+    delete ST.act.map[k];buildNav();render();
+  }).catch(function(e){console.error('[ct-monitor] 되돌리기 실패',e&&e.raw?e.raw:e);alert(actErr(e).replace('저장하지','되돌리지'));});
+}
+
 /* ===================== ① 대기 보드 ===================== */
 const STAGE_RANK={escalate:3,alert:2,warn:1,none:0};
 function boardHtml(d){
@@ -599,6 +778,11 @@ function boardHtml(d){
   '</div>';
   h+='<div class="sub-line"><span>모니터링 중 <b>'+fmtN(s.watching)+'</b></span>'+(w.promised!=null?'<span>약속 후 미이행 <b>'+fmtN(w.promised)+'</b>건</span>':'')+'<span>2h 미만 <b>'+fmtN(w.lt2)+'</b></span><span>접수 대기 <b>'+fmtN(s.intake)+'</b>'+(s.intakeNoGreet!=null?' (인사 없음 <b>'+fmtN(s.intakeNoGreet)+'</b>)':'')+'</span><span>방치 누적 <b>'+fmtN(s.neglectedTotal)+'</b></span>'+(s.agentsActiveToday!=null?'<span>오늘 활동 상담사 <b>'+fmtN(s.agentsActiveToday)+'</b>명</span>':'')+'</div>';
 
+  /* 조치 — 구역별 미처리·보류·처리됨 */
+  ST.act.rows={};
+  const cW=actCount('wait',d.waiting),cN=actCount('neg',d.neglected),cI=actCount('intake',d.intake);
+  h+=actStrip(cW,cN,cI);
+
   /* 대기 표 — 에스컬레이션 상단 고정, 나머지는 영업 대기 긴 순 */
   const all=(d.waiting||[]).slice().sort(function(a,b){
     const ea=a.stage==='escalate'?1:0,eb=b.stage==='escalate'?1:0;
@@ -607,38 +791,40 @@ function boardHtml(d){
   });
   const main=all.filter(function(r){return r.stage&&r.stage!=='none';});
   const low=all.filter(function(r){return !r.stage||r.stage==='none';});
-  const thead='<thead><tr><th>단계</th><th class="num">대기 (영업 / 실제)</th><th>고객</th><th>질문</th><th>책임 / 배정</th><th>사유</th><th></th></tr></thead>';
+  const mainV=main.filter(function(r){return actVisible('wait',r);}),lowV=low.filter(function(r){return actVisible('wait',r);});
+  const thead='<thead><tr><th>단계</th><th class="num">대기 (영업 / 실제)</th><th>고객</th><th>질문</th><th>책임 / 배정</th><th>사유</th><th></th>'+actTh()+'</tr></thead>';
   const row=function(r){
     const prom=r.status==='promised';
     const q=String((prom?r.holdText:r.questionText)||'');
     const cls=[];if(r.stage==='escalate')cls.push('esc');if(r.isPast)cls.push('past');
-    return '<tr'+(cls.length?' class="'+cls.join(' ')+'"':'')+'>'+
+    return '<tr'+actRowCls('wait',r,cls)+'>'+
       '<td class="nw">'+stagePill(r.stage)+(prom?'<br>'+promPill(r.stage):'')+(r.isPast?'<br>'+PAST_PILL:'')+'</td>'+
       '<td class="num wait"><b>'+fmtBiz(r.bizH)+'</b><span class="s">실제 '+fmtWall(r.wallH)+'</span></td>'+
       '<td class="nw">'+escH(r.customerMasked||'—')+(r.overnight?NIGHT:'')+'<span class="s">'+escH(fmtWhen(r.customerAt,d.generatedAt))+'</span></td>'+
       '<td class="q" title="'+escH(prom?'상담사: '+q:q)+'">'+(prom?'<span class="hold">상담사: '+escH(cut(q,60)||'—')+'</span>':escH(cut(q,60)||'—'))+'</td>'+
       '<td class="nw">'+whoCell(r.owner,r.assignee)+(prom?'<span class="s">약속한 상담사</span>':'')+'</td>'+
       '<td class="reasons">'+((r.reasons||[]).map(function(x){return '<span class="pill n">'+escH(x)+'</span>';}).join('')||'<span class="hint">—</span>')+'</td>'+
-      '<td class="nw">'+openLink(r.chatUrl)+'</td></tr>';
+      '<td class="nw">'+openLink(r.chatUrl)+'</td>'+actCell('wait',r)+'</tr>';
   };
-  h+='<div class="card"><div class="card-h"><h3>대기 중</h3><span class="sub">2시간 이상 '+main.length+'건 · 에스컬레이션은 위에 고정</span></div>';
-  if(main.length)h+='<div class="table-wrap"><table>'+thead+'<tbody>'+main.map(row).join('')+'</tbody></table></div>';
-  else h+='<div class="empty">2시간 넘게 기다리는 질문이 없어요.</div>';
-  if(low.length)h+='<details class="fold" id="foldLt2"'+(ST.foldOpen?' open':'')+'><summary>2시간 미만 '+low.length+'건 펼치기</summary><div class="table-wrap"><table>'+thead+'<tbody>'+low.map(row).join('')+'</tbody></table></div></details>';
+  h+='<div class="card"><div class="card-h"><h3>대기 중</h3><span class="sub">2시간 이상 '+main.length+'건 · 에스컬레이션은 위에 고정'+actSub(cW)+'</span></div>';
+  if(mainV.length)h+='<div class="table-wrap"><table>'+thead+'<tbody>'+mainV.map(row).join('')+'</tbody></table></div>';
+  else h+='<div class="empty">'+(main.length?actEmpty(actCount('wait',main),''):'2시간 넘게 기다리는 질문이 없어요.')+'</div>';
+  if(lowV.length)h+='<details class="fold" id="foldLt2"'+(ST.foldOpen?' open':'')+'><summary>2시간 미만 '+lowV.length+'건 펼치기</summary><div class="table-wrap"><table>'+thead+'<tbody>'+lowV.map(row).join('')+'</tbody></table></div></details>';
   h+='<div class="foot-note">대기 시간은 영업시간(평일 10~18시) 기준입니다. 책임 상담사는 고객 질문 직전에 말한 상담사이고, 채널톡 배정과 다르면 둘 다 표시합니다.</div></div>';
 
   /* 방치 확정 (30일) */
   const neg=(d.neglected||[]).slice().sort(function(a,b){return String(b.closedAt||'').localeCompare(String(a.closedAt||''));});
-  h+='<div class="card"><div class="card-h"><h3>방치 확정 (최근 30일)</h3><span class="sub">답 없이 종료된 질문 · '+neg.length+'건</span></div>';
-  if(neg.length)h+='<div class="table-wrap"><table><thead><tr><th>질문 시각</th><th>종료 시각</th><th class="num">대기 (영업)</th><th>질문</th><th>책임 / 배정</th><th></th></tr></thead><tbody>'+
-    neg.map(function(r){const q=String(r.questionText||'');return '<tr>'+
+  const negV=neg.filter(function(r){return actVisible('neg',r);});
+  h+='<div class="card"><div class="card-h"><h3>방치 확정 (최근 30일)</h3><span class="sub">답 없이 종료된 질문 · '+neg.length+'건'+actSub(cN)+'</span></div>';
+  if(negV.length)h+='<div class="table-wrap"><table><thead><tr><th>질문 시각</th><th>종료 시각</th><th class="num">대기 (영업)</th><th>질문</th><th>책임 / 배정</th><th></th>'+actTh()+'</tr></thead><tbody>'+
+    negV.map(function(r){const q=String(r.questionText||'');return '<tr'+actRowCls('neg',r,[])+'>'+
       '<td class="nw">'+escH(fmtDT(r.customerAt))+'</td>'+
       '<td class="nw">'+escH(fmtDT(r.closedAt))+'</td>'+
       '<td class="num"><b>'+fmtBiz(r.bizH)+'</b></td>'+
       '<td class="q" title="'+escH(q)+'">'+escH(cut(q,60)||'—')+'</td>'+
       '<td class="nw">'+whoCell(r.owner,r.assignee)+'</td>'+
-      '<td class="nw">'+openLink(r.chatUrl)+'</td></tr>';}).join('')+'</tbody></table></div>';
-  else h+='<div class="empty">최근 30일 방치 확정 건이 없어요.</div>';
+      '<td class="nw">'+openLink(r.chatUrl)+'</td>'+actCell('neg',r)+'</tr>';}).join('')+'</tbody></table></div>';
+  else h+='<div class="empty">'+(neg.length?actEmpty(cN,''):'최근 30일 방치 확정 건이 없어요.')+'</div>';
   h+='</div>';
 
   /* 접수 대기(인사 없음) */
@@ -646,16 +832,17 @@ function boardHtml(d){
   const intake=(d.intake||[]).slice().sort(function(a,b){return (IRANK[b.stage]||0)-(IRANK[a.stage]||0)||n0(b.bizH)-n0(a.bizH);});
   const ist=s.intakeStages||null;
   const istTxt=ist?[['morning','아침 처리'],['warn','주의'],['alert','알림'],['escalate','에스컬레이션']].map(function(x){return x[1]+' <b>'+fmtN(ist[x[0]])+'</b>';}).join(' · '):'';
-  h+='<div class="card"><div class="card-h"><h3>접수 대기 (인사 없음)</h3><span class="sub">'+intake.length+'건'+(istTxt?' · '+istTxt:'')+'</span></div>';
-  if(intake.length)h+='<div class="table-wrap"><table><thead><tr><th>단계</th><th class="num">대기 (영업 / 실제)</th><th>고객</th><th>접수 시각</th><th>책임 / 배정</th><th></th></tr></thead><tbody>'+
-    intake.map(function(r){return '<tr'+(r.isPast?' class="past"':(r.stage==='escalate'?' class="esc"':''))+'>'+
+  const intakeV=intake.filter(function(r){return actVisible('intake',r);});
+  h+='<div class="card"><div class="card-h"><h3>접수 대기 (인사 없음)</h3><span class="sub">'+intake.length+'건'+(istTxt?' · '+istTxt:'')+actSub(cI)+'</span></div>';
+  if(intakeV.length)h+='<div class="table-wrap"><table><thead><tr><th>단계</th><th class="num">대기 (영업 / 실제)</th><th>고객</th><th>접수 시각</th><th>책임 / 배정</th><th></th>'+actTh()+'</tr></thead><tbody>'+
+    intakeV.map(function(r){return '<tr'+actRowCls('intake',r,r.isPast?['past']:(r.stage==='escalate'?['esc']:[]))+'>'+
       '<td class="nw">'+stagePill(r.stage,'1h 미만')+(r.isPast?'<br>'+PAST_PILL:'')+'</td>'+
       '<td class="num wait"><b>'+fmtBiz(r.bizH)+'</b><span class="s">실제 '+fmtWall(r.wallH)+'</span></td>'+
       '<td class="nw">'+escH(r.customerMasked||'—')+(r.overnight?NIGHT:'')+'</td>'+
       '<td class="nw">'+escH(fmtWhen(r.customerAt,d.generatedAt))+'</td>'+
       '<td class="nw">'+whoCell(r.owner,r.assignee)+'</td>'+
-      '<td class="nw">'+openLink(r.chatUrl)+'</td></tr>';}).join('')+'</tbody></table></div>';
-  else h+='<div class="empty">인사를 기다리는 접수 건이 없어요.</div>';
+      '<td class="nw">'+openLink(r.chatUrl)+'</td>'+actCell('intake',r)+'</tr>';}).join('')+'</tbody></table></div>';
+  else h+='<div class="empty">'+(intake.length?actEmpty(cI,''):'인사를 기다리는 접수 건이 없어요.')+'</div>';
   h+='<div class="foot-note">접수 폼 뒤 상담사 인사가 없는 채팅입니다. 접수 후 영업 1시간 주의 · 2시간 알림 · 4시간 에스컬레이션.</div></div>';
 
   /* 오늘 해결 */
@@ -1439,8 +1626,24 @@ function mockRpc(fn,args){
     if(fn==='ct_board')return MOCK==='deny'?reject(new Error('ADMIN_ONLY')):resolve(mockBoard());
     if(fn==='ct_attendance')return resolve(mockAtt((args&&args.p_days)||14));
     if(fn==='ct_ops')return resolve(mockOps((args&&args.p_days)||30));
+    if(fn==='ct_actions')return resolve(Object.values(mockActs()));
+    if(fn==='ct_action_set'){const a={section:args.p_section,chatId:args.p_chat_id,action:args.p_action,memo:args.p_memo||null,refAt:args.p_ref_at||null,actor:ST.email,actedAt:new Date().toISOString()};mockActs()[a.section+':'+a.chatId]=a;return resolve(a);}
+    if(fn==='ct_action_clear'){const k=args.p_section+':'+args.p_chat_id,m=mockActs(),had=!!m[k];delete m[k];return resolve(had);}
     reject(new Error('unknown rpc'));
   },150);});
+}
+/* 가짜 조치 — 처리 완료 1 · 보류 1 · 재발 1 (상담사 전달 뒤 새 질문) */
+let MOCK_ACT=null;
+function mockActs(){
+  if(MOCK_ACT)return MOCK_ACT;
+  const now=Date.now(),iso=function(t){return new Date(t).toISOString();},H=3600*1000;
+  MOCK_ACT={
+    'neg:n2':{section:'neg',chatId:'n2',action:'done',memo:'결제 내역 메일로 재발송함',refAt:null,actor:'hs.kim@villagebaby.kr',actedAt:iso(now-20*H)},
+    'intake:i2':{section:'intake',chatId:'i2',action:'hold',memo:'고객이 오후 통화 원함 — 15시 이후 연락',refAt:iso(now),actor:'hs.kim@villagebaby.kr',actedAt:iso(now-1*H)},
+    'wait:m4':{section:'wait',chatId:'m4',action:'forward',memo:'담당 상담사에게 링크 재전송 요청',refAt:iso(now-9*H),actor:'mock.user@villagebaby.kr',actedAt:iso(now-8*H)},
+    'wait:m6':{section:'wait',chatId:'m6',action:'done',memo:'영수증 재발급 안내 완료',refAt:iso(now),actor:'mock.user@villagebaby.kr',actedAt:iso(now-.5*H)}
+  };
+  return MOCK_ACT;
 }
 function mockBoard(){
   const now=Date.now();
